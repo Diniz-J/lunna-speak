@@ -4,11 +4,17 @@ package win32
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/ports"
 )
+
+// errListenerStopped indica que Run encerrou e nao ha mais ninguem para atender
+// os pedidos de registro. Sem isso, um send() em voo bloquearia para sempre
+// esperando uma resposta que nunca vem.
+var errListenerStopped = errors.New("win32: listener de atalhos encerrado")
 
 // Listener implementa ports.HotkeyListener no Windows.
 type Listener struct {
@@ -21,6 +27,13 @@ type Listener struct {
 	// pollMillis e o intervalo de GetAsyncKeyState para detectar o release.
 	pollMillis int
 	closed     bool
+
+	// done e fechado quando Run encerra, liberando qualquer send() travado a
+	// espera de resposta. runErr guarda o motivo do encerramento e so pode ser
+	// lido depois de done fechar.
+	done     chan struct{}
+	doneOnce sync.Once
+	runErr   error
 }
 
 type registerRequest struct {
@@ -40,6 +53,7 @@ func New(pollMillis int) *Listener {
 		events:     make(chan ports.HotkeyEvent, 8),
 		requests:   make(chan registerRequest, 4),
 		pollMillis: pollMillis,
+		done:       make(chan struct{}),
 	}
 }
 
@@ -63,15 +77,38 @@ func (l *Listener) send(ctx context.Context, req registerRequest) error {
 	req.reply = make(chan error, 1)
 	select {
 	case l.requests <- req:
+	case <-l.done:
+		return l.stoppedErr()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	select {
 	case err := <-req.reply:
 		return err
+	case <-l.done:
+		return l.stoppedErr()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// stoppedErr e o erro devolvido quando Run ja encerrou: o motivo real do
+// encerramento, se houver, ou um sentinela generico.
+func (l *Listener) stoppedErr() error {
+	if l.runErr != nil {
+		return l.runErr
+	}
+	return errListenerStopped
+}
+
+// finish marca o fim de Run uma unica vez, publicando o motivo e liberando os
+// send() a espera. runErr e escrito antes de fechar done, entao sua leitura em
+// stoppedErr (que so ocorre apos <-l.done) nao corre.
+func (l *Listener) finish(err error) {
+	l.doneOnce.Do(func() {
+		l.runErr = err
+		close(l.done)
+	})
 }
 
 // Events implementa ports.HotkeyListener.
@@ -95,7 +132,11 @@ func (l *Listener) Events() <-chan ports.HotkeyEvent { return l.events }
 //
 // Observacao: NAO usar GetMessageW, que bloqueia sem timeout e impediria o
 // polling do release.
-func (l *Listener) Run(ctx context.Context) error {
+func (l *Listener) Run(ctx context.Context) (err error) {
+	// Sinaliza o encerramento em qualquer saida, para nenhum send() ficar
+	// travado esperando uma resposta que nao vira mais. Quando Run ganhar corpo,
+	// o laco deve devolver o erro real de setup/encerramento por esta via.
+	defer func() { l.finish(err) }()
 	return domain.Wrap("win32.Run",
 		"listener de atalhos globais ainda nao implementado", domain.ErrNotImplemented)
 }

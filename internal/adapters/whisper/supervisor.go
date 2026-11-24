@@ -56,6 +56,10 @@ type SupervisorOptions struct {
 	ModelPath string
 	// ModelID e o rotulo exibido.
 	ModelID domain.ModelID
+	// ResolveModelPath mapeia um ModelID para o caminho do .bin. Injetado
+	// (tipicamente ModelManager.Path) para que SwitchModel recalcule ModelPath
+	// ao trocar de modelo sem o supervisor depender do manager concreto.
+	ResolveModelPath func(id domain.ModelID) string
 	// Host sempre 127.0.0.1.
 	Host string
 	// Port 0 = escolher porta livre.
@@ -198,6 +202,11 @@ func (s *Supervisor) SwitchModel(ctx context.Context, id domain.ModelID) error {
 	}
 	s.mu.Lock()
 	s.opts.ModelID = id
+	// Recalcula o caminho do .bin: sem isso o proximo Start subiria o --model do
+	// modelo ANTERIOR.
+	if s.opts.ResolveModelPath != nil {
+		s.opts.ModelPath = s.opts.ResolveModelPath(id)
+	}
 	s.mu.Unlock()
 	return s.Start(ctx)
 }
