@@ -1,0 +1,26 @@
+# Normaliza o fim de linha no repositorio.
+#
+# Sem isto, o runner Windows do CI faz checkout com CRLF (core.autocrlf do
+# Git for Windows) e o `gofmt -l` reprova TODOS os arquivos .go, porque o
+# gofmt exige LF. Normalizar aqui, e nao desligar a checagem, e o que resolve
+# a causa — e tambem evita que um editor no Windows reescreva o fim de linha
+# de um arquivo inteiro em um commit de uma linha.
+* text=auto eol=lf
+
+# Arquivos que o Windows espera com CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+# O compilador do Inno Setup e uma ferramenta Windows e usa CRLF por convencao.
+*.iss text eol=crlf
+
+# Binarios: nunca converter.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.bin binary
+*.gguf binary
+*.exe binary
+*.dll binary
+*.wav binary
