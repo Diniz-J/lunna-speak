@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
+)
+
+// runHeadless roda o nucleo sem janela.
+//
+// Concorrencia: tres goroutines com ciclo de vida amarrado ao mesmo ctx —
+// o bombeamento de mensagens do Win32 (atalhos), o orquestrador e o dreno de
+// eventos. A primeira que falhar termina o programa; nenhuma delas tem permissao
+// de vazar depois do cancelamento.
+func runHeadless(ctx context.Context, a *bootstrap.App) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	errs := make(chan error, 3)
+
+	go func() { errs <- a.Hotkeys.Run(ctx) }()
+
+	if err := a.RegisterHotkeys(ctx); err != nil {
+		// Conflito de atalho nao derruba o app: o usuario pode ditar pela UI
+		// e trocar a combinacao nas configuracoes.
+		a.Logger.Warn("nenhum atalho ativo", slog.Any("erro", err))
+	}
+
+	go func() { errs <- a.Orchestrator.Run(ctx) }()
+
+	// Dreno dos eventos: no modo headless eles viram log; com a UI, viram
+	// chamadas de runtime.EventsEmit do Wails (ver main_wails.go).
+	go func() { errs <- drainEvents(ctx, a) }()
+
+	a.Logger.Info("lunna-speak em execucao (headless); Ctrl+C para sair",
+		slog.String("atalho", a.Store.Current().Hotkeys.Dictate))
+
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-errs:
+		return err
+	}
+}
+
+// drainEvents consome o Bus e registra em log. Serve de referencia do contrato
+// para a ponte da UI.
+func drainEvents(ctx context.Context, a *bootstrap.App) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-a.Bus.Notify():
+			for _, ev := range a.Bus.Drain() {
+				a.Logger.Debug("evento", slog.String("tipo", ev.Type), slog.Uint64("seq", ev.Seq))
+			}
+		}
+	}
+}
