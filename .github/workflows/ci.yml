@@ -3,8 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+  # Sem filtro de base: o filtro `branches` de pull_request casa com a base do
+  # PR, nao com a origem. Com `[main]`, um PR empilhado sobre outra branch de
+  # feature nao dispara CI nenhum — fica verde por ausencia de verificacao, o
+  # que e pior que vermelho. Um PR e um PR, qualquer que seja a base.
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
