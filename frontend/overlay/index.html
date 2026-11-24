@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>lunna-speak — pop-up</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body class="overlay">
+  <!--
+    Pop-up do atalho. Roda em uma janela Win32 com WS_EX_NOACTIVATE: NÃO pode
+    conter nada focável (input, button, link, [tabindex]), senão o WebView2
+    tenta tomar o foco e o Ctrl+V vai para o lugar errado.
+  -->
+  <div class="overlay-card" aria-live="polite">
+    <span id="indicator" class="indicator" data-state="idle"></span>
+    <canvas id="waveform" width="320" height="48" aria-hidden="true"></canvas>
+    <p id="overlay-text" class="overlay-text">Fale...</p>
+    <span id="overlay-timer" class="overlay-timer">0,0 s</span>
+  </div>
+
+  <script type="module" src="../shared/bridge.js"></script>
+  <script type="module" src="overlay.js"></script>
+</body>
+</html>
