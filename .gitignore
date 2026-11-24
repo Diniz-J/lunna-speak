@@ -1,0 +1,70 @@
+# ===== Go =====
+# Binarios compilados
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+# Saida de testes
+*.test
+*.out
+# Diretorio de workspace do Go
+go.work
+go.work.sum
+# Cobertura
+coverage.out
+coverage.html
+
+# ===== Node / frontend (Wails) =====
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+frontend/dist/
+
+# ===== Build / distribuicao =====
+build/bin/
+build/
+dist/
+
+# ===== Modelos de IA (whisper) =====
+*.bin
+*.gguf
+models/
+
+# ===== Banco local =====
+*.db
+*.sqlite
+*.sqlite3
+
+# ===== Variaveis de ambiente / secrets =====
+.env
+.env.*
+!.env.example
+
+# ===== Logs =====
+*.log
+logs/
+
+# ===== Windows =====
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ===== IDEs / editores =====
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ===== Instrucoes locais do Claude (nunca versionar) =====
+CLAUDE.md
+CLAUDE.local.md

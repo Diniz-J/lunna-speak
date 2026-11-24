@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Detecta se ja existe codigo Go (go.mod na raiz).
+      # Enquanto nao houver, o CI passa sem rodar os passos de Go.
+      - name: Verificar presenca de go.mod
+        id: gomod
+        shell: bash
+        run: |
+          if [ -f go.mod ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Nenhum go.mod encontrado ainda; pulando etapas de Go."
+          fi
+
+      - name: Setup Go
+        if: steps.gomod.outputs.exists == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: go vet
+        if: steps.gomod.outputs.exists == 'true'
+        run: go vet ./...
+
+      - name: go build
+        if: steps.gomod.outputs.exists == 'true'
+        run: go build ./...
