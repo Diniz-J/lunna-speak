@@ -88,6 +88,22 @@ jobs:
           CGO_ENABLED: "0"
         run: go vet ./...
 
+      # O staticcheck rodando em Linux analisa os arquivos _other.go e NAO ve
+      # os _windows.go. Rodar com GOOS=windows e o que fecha esse ponto cego
+      # sem esperar o job do Windows — que e justamente o papel deste job.
+      # O binario e instalado nativamente (sem GOOS) e so depois executado com
+      # GOOS=windows; instalar com GOOS=windows geraria um .exe que o runner
+      # Linux nao consegue executar.
+      - name: instalar staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+
+      - name: staticcheck (analisando windows/amd64)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: staticcheck ./...
+
   # Verificacoes de higiene que nao dependem de toolchain Go.
   tidy:
     name: go.mod arrumado

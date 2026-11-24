@@ -23,6 +23,14 @@ Step 'gofmt' {
   if ($saida) { Write-Host $saida -ForegroundColor Red; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }
 }
 Step 'go vet'              { go vet ./... }
+Step 'staticcheck' {
+  if (-not (Get-Command staticcheck -ErrorAction SilentlyContinue)) {
+    Write-Host 'staticcheck ausente; instalando a versao usada pelo CI' -ForegroundColor Yellow
+    go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+    if ($LASTEXITCODE -ne 0) { return }
+  }
+  staticcheck ./...
+}
 Step 'go build (windows)'  { go build ./... }
 Step 'go build (linux)'    { $env:GOOS='linux'; $env:CGO_ENABLED='0'; go build ./...; Remove-Item Env:GOOS; Remove-Item Env:CGO_ENABLED }
 Step 'go test'             { go test ./... }

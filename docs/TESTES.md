@@ -72,10 +72,48 @@ Escritos a mão, não gerados — eles documentam o contrato de forma executáve
   `_other.go`, que por isso não podem sair de sincronia com a interface.
 - O job `linux` do CI compila e testa em Linux: **importar Win32 fora de um
   arquivo `*_windows.go` quebra o build** ali.
-- `go vet` cruzado para `windows/amd64` com `CGO_ENABLED=0`.
+- `go vet` e `staticcheck` cruzados para `windows/amd64` com `CGO_ENABLED=0`.
 - `go mod tidy` sem diff.
 - `go test -race ./...` no Windows: o pipeline tem cinco goroutines
   interagindo, e é exatamente a classe de bug mais provável aqui.
+
+#### O ponto cego das build tags, e como ele é fechado
+
+Rodar `staticcheck ./...` em Linux analisa os arquivos `_other.go` e **não vê
+os `_windows.go`** — eles estão excluídos por build constraint. O mesmo vale
+para `go vet`. Um problema que só existe no código Windows passa batido e só
+aparece no job do Windows, o mais lento do CI.
+
+Por isso o job `linux` roda as duas ferramentas com `GOOS=windows`. Localmente:
+
+```bash
+GOOS=windows CGO_ENABLED=0 go vet ./...
+```
+
+```bash
+go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+```
+
+```bash
+GOOS=windows CGO_ENABLED=0 staticcheck ./...
+```
+
+O binário é instalado **sem** `GOOS` e só então executado com `GOOS=windows`:
+instalar com `GOOS=windows` geraria um `.exe` que o Linux não executa.
+
+#### Exceções de lint, e quando removê-las
+
+Dois pacotes têm `staticcheck.conf` próprio desligando `U1000` ("unused"),
+cada um com justificativa no arquivo:
+
+| Pacote | Por quê | Remover quando |
+|---|---|---|
+| `internal/adapters/whisper` | os campos de estado do processo e `waitHealthy` descrevem a implementação planejada de `Start`/`Stop` | `Start` e `Stop` implementados |
+| `internal/adapters/inject/win32` | `clipboardRetry` e `warnedLossy` descrevem a política de retry e o aviso único do ADR-004 | `pasteText`, `Snapshot` e `Restore` implementados |
+
+A alternativa — apagar os símbolos e re-adicioná-los na implementação —
+esconderia essas decisões de quem vai implementar. O `U1000` segue ligado em
+todo o resto do repositório, que é onde ele tem valor.
 
 ### O que deliberadamente **não** é testado automaticamente
 
@@ -175,8 +213,16 @@ o que se quer verificar.
 | Job | Runner | Passos |
 |---|---|---|
 | `windows` | `windows-latest` | `gofmt -l` (falha se houver saída) → `go vet` → `staticcheck` → `go build` → `go test` → `go test -race` |
-| `linux` | `ubuntu-latest` | build e testes nativos → build cruzado `windows/amd64` com `CGO_ENABLED=0` → `go vet` cruzado |
+| `linux` | `ubuntu-latest` | build e testes nativos → build cruzado `windows/amd64` sem cgo → `go vet` cruzado → `staticcheck` cruzado |
 | `tidy` | `ubuntu-latest` | `go mod tidy` e `git diff --exit-code` |
+
+`scripts/check.ps1` roda o mesmo conjunto localmente, instalando o
+`staticcheck` na versão do CI se ele não estiver no `PATH`.
+
+**Fim de linha.** O `.gitattributes` fixa `eol=lf` para todo arquivo de texto
+(exceto `.ps1`, `.bat`, `.cmd` e `.iss`, que ficam em CRLF). Sem isso, o
+checkout no runner Windows converte os `.go` para CRLF e o `gofmt -l` reprova o
+repositório inteiro — a falha não é de formatação, é de fim de linha.
 
 Ordem deliberada do mais rápido para o mais lento, para falhar cedo.
 `concurrency` cancela execuções anteriores do mesmo ref.
@@ -188,4 +234,6 @@ O que vale é a lista de comportamentos acima — e ela é explícita.
 
 **O que entra no CI junto com a implementação:** o job com `-tags malgo`
 (o runner `windows-latest` já traz MinGW) e o build com `-tags wails`, hoje fora
-do CI para mantê-lo rápido e sem toolchain C.
+do CI para mantê-lo rápido e sem toolchain C. Os dois precisam de `staticcheck`
+com a tag correspondente, pelo mesmo motivo do `GOOS=windows` acima: código
+atrás de tag não é analisado sem a tag.
