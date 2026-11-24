@@ -12,7 +12,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 
@@ -40,7 +39,13 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, domain.Wrap("sqlitedriver.Open", "nao foi possivel criar o diretorio do banco", err)
 		}
-		dsn = "file:" + url.PathEscape(filepath.ToSlash(path)) + "?_pragma=busy_timeout(5000)"
+		// Caminho simples, nao URI "file:". Montar um URI exigiria escapar o
+		// caminho, e url.PathEscape converte as barras em %2F — o que o SQLite
+		// percent-decodifica por acaso no Linux, mas estraga um caminho do
+		// Windows como C:\Users\... porque o "C:" passa a ser lido como
+		// autoridade do URI. Os PRAGMAs que um URI carregaria ja sao aplicados
+		// por sqlite.ApplyPragmas, logo abaixo.
+		dsn = filepath.Clean(path)
 	}
 
 	db, err := sql.Open(Name, dsn)
