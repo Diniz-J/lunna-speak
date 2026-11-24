@@ -1,0 +1,207 @@
+# Riscos técnicos e questões abertas
+
+Ordenado por **impacto × probabilidade**. Cada risco traz a mitigação que já
+está na arquitetura e o sinal que indicaria que ele se materializou.
+
+## Riscos altos
+
+### R-01 — O pop-up não conseguir ficar sem foco com o WebView2
+
+**Impacto: crítico.** Se o pop-up roubar o foco, o `Ctrl+V` vai para o próprio
+app em vez de para o editor do usuário — a função principal para de funcionar.
+
+`WS_EX_NOACTIVATE` impede a **janela** de ativar, mas o WebView2 é um processo
+separado que pode tentar tomar o foco por conta própria, especialmente se o
+documento tiver qualquer elemento focável.
+
+**Mitigação:** o documento do pop-up (`frontend/overlay/`) não contém nada
+focável — sem `input`, `button`, `a`, `[tabindex]`. Está escrito em comentário no
+próprio HTML, porque é o tipo de regra que alguém quebra sem perceber ao
+adicionar um botão de fechar.
+
+**Plano B registrado:** desenhar o pop-up com GDI/Direct2D em Go, sem WebView
+(ADR-001). Elimina o risco e ~40 MB de RAM, ao custo de escrever a onda de
+frequência a mão.
+
+**Como validar cedo:** o item A2 do checklist manual ("ditar com o app em foco")
+é um protótipo de 50 linhas. Vale fazer **antes** de construir a UI inteira.
+
+### R-02 — UIPI: nada funciona contra janelas elevadas
+
+**Impacto: alto.** Um processo não elevado não recebe atalhos globais nem
+consegue `SendInput` quando a janela em foco pertence a um processo elevado.
+Terminal como administrador, Gerenciador de Tarefas, instaladores: o app
+simplesmente não funciona ali.
+
+**Isso não é contornável** sem rodar o app elevado — o que exigiria UAC a cada
+boot e daria ao app privilégio que ele não precisa para 99% do uso.
+
+**Mitigação:** `FocusInfo` detecta `Elevated` **antes** de tentar colar e devolve
+erro com explicação ("a janela em foco roda como administrador"). A diferença
+entre "o app está quebrado" e "existe uma limitação do Windows, e aqui está
+qual" é toda na mensagem.
+
+### R-03 — Latência acima do tolerável na máquina mediana
+
+**Impacto: alto.** Se o ditado não for mais rápido que digitar, o app não tem
+razão de existir. O `small` em CPU pode passar de 4 s de p95 em notebooks de
+4 núcleos.
+
+**Mitigação:** instrumentação desde o início (`domain.Metrics`,
+`metrics.cycle`, `latency_ms` no banco) e o [plano de benchmark](BENCHMARK.md)
+com metas numéricas e critério de aceitação explícito. Ajustes disponíveis sem
+mudar arquitetura: `threads`, `beamSize = 0` (greedy), VAD recortando silêncio
+das pontas, e a variante CUDA/Vulkan do binário.
+
+**Sinal:** `metrics.cycle` com p95 acima de 4 s na configuração padrão.
+
+### R-04 — Antivírus e EDR sinalizarem o app
+
+**Impacto: alto** (bloqueia a instalação, e o usuário não investiga).
+O conjunto "captura áudio + registra atalho global + injeta teclas + processo
+filho + binário não assinado" é exatamente a assinatura comportamental de um
+keylogger.
+
+**Mitigações já tomadas:** polling de `GetAsyncKeyState` em vez de
+`WH_KEYBOARD_LL` (ADR-008) — o app nunca vê teclas que não sejam o próprio
+atalho, e é a diferença técnica real entre ele e um keylogger; metadados
+preenchidos no executável; hashes publicados; código aberto.
+
+**O que ainda falta:** assinatura de código. Ver
+[RELEASE](RELEASE.md#3-smartscreen-o-problema-e-o-que-dá-para-fazer) — decidido
+não assinar, com mitigação documentada, enquanto for portfólio.
+
+## Riscos médios
+
+### R-05 — Processo filho órfão
+
+Um crash do app deixa um `whisper-server` consumindo 1–3 GB e segurando o
+modelo. **Mitigação:** Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+(ADR-002); item D3 do checklist manual verifica no Gerenciador de Tarefas.
+
+### R-06 — Restauração do clipboard perder conteúdo rico
+
+Imagem ou HTML no clipboard antes do ditado pode não voltar por inteiro.
+**Mitigação:** `Snapshot.Lossy` e aviso **uma vez** na UI (não a cada ditado).
+Gerenciadores de clipboard (Ditto, `Win+V`) também registram o texto ditado —
+comportamento conhecido, documentado, evitável com `output.method = type`.
+
+### R-07 — `restoreDelayMs` errado para apps lentos
+
+`Ctrl+V` é assíncrono: se a restauração acontecer antes de o app ler o
+clipboard, ele cola o conteúdo **antigo**. 150 ms cobre o caso comum; um
+Electron sob carga pode demorar mais. **Mitigação:** configurável, com piso de
+50 ms na validação. Se virar relato recorrente, o próximo passo é observar
+`WM_CLIPBOARDUPDATE`/`WM_RENDERFORMAT` para saber quando o destino leu, em vez
+de adivinhar o tempo.
+
+### R-08 — Conflito de atalho global
+
+Outro programa já tem `Ctrl+Alt+Space`, e `RegisterHotKey` falha.
+**Mitigação:** `ErrHotkeyConflict` traduzido, `TestHotkey` na UI para validar
+antes de salvar, e o app sobe mesmo sem atalho (ditado pela janela principal
+continua funcionando).
+
+### R-09 — Qualidade em pt-BR técnico abaixo do útil
+
+O whisper erra `kubectl`, `gRPC`, `systemd`. **Mitigação:** dicionário em duas
+frentes (`initial_prompt` + substituição textual) e `wer_terms` como métrica de
+primeira classe no benchmark. **Risco do risco:** o `initial_prompt` enviesar o
+modelo e piorar o português corrente — e é por isso que o conjunto de avaliação
+tem 10 itens de controle **sem** termo técnico.
+
+### R-10 — Memória do `large-v3-turbo`
+
+1,5 GB de modelo + overhead do runtime passa de 3 GB de RSS. Em máquina de 8 GB
+com IDE e navegador abertos, o sistema começa a paginar e a latência explode.
+**Mitigação:** `small` como padrão; `MinRAMBytes` no catálogo para avisar antes
+de baixar; o benchmark mede o custo real.
+
+### R-11 — Mudança no `whisper-server`
+
+O projeto é ativo e os nomes dos campos do `/inference` podem mudar entre
+releases. **Mitigação:** versão fixada em `fetch-whisper-server.ps1`, `/health`
+checado no boot, e `parseResponse` isolado e testado contra JSON fixo — uma
+mudança de contrato quebra um teste, não a transcrição do usuário.
+
+## Riscos baixos
+
+| # | Risco | Mitigação |
+|---|---|---|
+| R-12 | WebView2 ausente em Windows 10 antigo | instalador avisa antes de instalar (item E3) |
+| R-13 | Reamostragem linear degradar o WER em microfones de 48 kHz | isolada em `ResampleLinear`; o benchmark mede; troca por FIR é local |
+| R-14 | `modernc.org/sqlite` ser lento com histórico grande | 1 inserção por ditado; FTS5 é o próximo passo (ADR-005) |
+| R-15 | Perda de eventos de UI sob carga | política de backpressure testada; `CriticalLoss()` exposto no diagnóstico |
+| R-16 | Múltiplas instâncias do app concorrendo pelo atalho | **pendente:** falta mutex nomeado no boot (ver Q-05) |
+| R-17 | Monitores com DPI diferente desalinharem o pop-up | `near-cursor` precisa de DPI por monitor; `bottom-center` é o padrão seguro |
+
+---
+
+## Questões abertas
+
+### Q-01 — "Colar de novo" vai colar na própria janela do app
+
+Ao clicar em "colar de novo" no histórico, a janela em foco é a do lunna-speak.
+`PasteAgain` precisa ocultar/minimizar a janela principal e esperar antes do
+`SendInput`, ou o texto vai para a própria UI. Quanto esperar, e se dá para
+guardar a janela anteriormente em foco (`GetWindow(GW_HWNDNEXT)` ou um hook de
+`WinEventProc`), é decisão de implementação ainda não tomada. Está anotado no
+código, em `app.Service.PasteAgain`.
+
+### Q-02 — Streaming de transcrição parcial
+
+O contrato `transcript.partial` existe e a UI já sabe desenhar texto
+provisório, mas o `whisper-server` no modo usado não faz streaming. Dá para
+simular com janelas deslizantes (transcrever os últimos N segundos a cada M),
+ao custo de inferência repetida — em CPU isso pode dobrar o consumo. **Decisão
+adiada** até os números de latência do benchmark; se o p50 ficar abaixo de 1,5 s,
+texto parcial deixa de ter valor.
+
+### Q-03 — Vale um VAD por modelo (Silero) em vez de energia?
+
+O VAD por energia basta para recortar silêncio das pontas em ambiente calmo. Em
+ambiente ruidoso (ventilador, rua), o limiar fixo erra. Um modelo resolveria, ao
+custo de mais um runtime (ONNX) e mais um download de peso — dobrando a
+superfície de instalação. **Critério de decisão:** se os itens de ruído do
+conjunto de benchmark mostrarem perda significativa com `trimSilence` ligado.
+
+### Q-04 — Qual LLM local para o pós-processamento?
+
+O guarda-corpo (`AcceptableRewrite`) e o `SystemPrompt` estão prontos, mas falta
+escolher o modelo e medir se ele **de fato** melhora o texto. Candidatos:
+Qwen2.5 3B Instruct, Llama 3.2 3B. Questão real: um modelo de 3B ocupa ~2 GB de
+RAM junto com o whisper, e o ganho sobre "remover hesitações com regex" pode não
+justificar. **Precisa de medição antes de implementar.**
+
+### Q-05 — Instância única
+
+Duas instâncias competiriam pelo atalho (a segunda falha com
+`ErrHotkeyConflict` causado pela primeira, o que é confuso) e abririam dois
+`whisper-server`. O padrão é um mutex nomeado (`CreateMutexW` com nome global) no
+boot, trazendo a janela existente para frente. Não implementado; é trabalho
+pequeno e bem delimitado.
+
+### Q-06 — Assinatura de código
+
+Decidido não assinar enquanto for portfólio
+([RELEASE](RELEASE.md#3-smartscreen-o-problema-e-o-que-dá-para-fazer)). Se mudar,
+o caminho mais provável é Azure Trusted Signing (~US$ 10/mês), que exige
+identidade verificada. Reabrir quando houver usuários de fato.
+
+### Q-07 — Modo prompt: o que exatamente ele faz com o texto?
+
+Está decidido **quando** ele liga (executável em foco na lista
+`promptModeApps`) e **onde** ele age (`postproc`, com acesso ao `FocusTarget`).
+Falta decidir as regras: remover ponto final é claramente certo; remover
+maiúscula inicial é discutível; converter "barra" em `/` e "menos menos" em `--`
+é tentador e arriscado (quebra ditado de texto comum em um terminal).
+**Proposta:** começar só com "sem pontuação final, sem maiúscula inicial" e
+medir no benchmark antes de adicionar substituições de símbolo.
+
+### Q-08 — Dois formatos de áudio para o histórico de depuração?
+
+`history.storeAudio` existe e é `false` por padrão, por privacidade. Para
+depurar "por que errou essa palavra", guardar o WAV seria útil. Faltam duas
+decisões: retenção separada (dias, não 90) e aviso explícito na UI de que áudio
+está sendo guardado. Enquanto isso, `text_raw` cobre a maior parte das dúvidas
+sem guardar voz.

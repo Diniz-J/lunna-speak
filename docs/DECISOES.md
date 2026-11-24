@@ -1,0 +1,375 @@
+# Decisões de arquitetura (ADRs)
+
+Formato curto: **contexto · decisão · alternativas · trade-offs**. Cada ADR tem
+um gatilho de revisão — a condição que faria valer a pena reabrir a discussão.
+
+| # | Decisão | Status |
+|---|---|---|
+| [001](#adr-001--wails-para-a-ui-e-janela-win32-própria-para-o-pop-up) | Wails + janela Win32 própria para o pop-up | aceita |
+| [002](#adr-002--whisper-server-como-processo-filho-via-http-em-vez-de-cgo) | whisper-server sidecar via HTTP, não cgo | aceita |
+| [003](#adr-003--malgo-para-captura-de-áudio-o-único-cgo-do-projeto) | malgo para captura de áudio | aceita |
+| [004](#adr-004--clipboard--ctrlv-em-vez-de-digitar-tecla-a-tecla) | Clipboard + Ctrl+V, não digitação | aceita |
+| [005](#adr-005--sqlite-sem-cgo-sql-puro-e-migrations-versionadas) | SQLite sem cgo, SQL puro, migrations | aceita |
+| [006](#adr-006--modelo-small-por-padrão-gpu-pela-variante-do-binário) | small por padrão; GPU pela variante do binário | aceita |
+| [007](#adr-007--configuração-em-json-com-overrides-de-ambiente) | Config em JSON + `LUNNA_*` | aceita |
+| [008](#adr-008--push-to-talk-por-polling-e-não-por-hook-de-teclado) | Release do push-to-talk por polling | aceita |
+| [009](#adr-009--build-tags-em-vez-de-mocks-para-o-código-de-plataforma) | Build tags para código de plataforma | aceita |
+
+---
+
+## ADR-001 — Wails para a UI, e janela Win32 própria para o pop-up
+
+**Contexto.** Duas janelas com requisitos opostos: uma janela de aplicativo
+comum (histórico, configurações, dicionário) e um pop-up flutuante sem borda,
+sempre no topo, que **não pode roubar o foco** — se roubar, o `Ctrl+V` vai para
+o próprio app em vez de para o editor do usuário.
+
+**Decisão.** Wails v2 para a janela principal (frontend HTML/CSS/JS puro, sem
+build step, embutido por `embed.FS`) e uma **janela Win32 criada à mão** para o
+pop-up, hospedando um segundo controle WebView2.
+
+Estilos obrigatórios do pop-up, com o motivo de cada um:
+
+| Estilo | Para quê |
+|---|---|
+| `WS_EX_NOACTIVATE` | não ativa a janela ao aparecer — requisito duro |
+| `WS_EX_TOPMOST` | fica sobre a janela de destino |
+| `WS_EX_TOOLWINDOW` | fora do Alt+Tab e da barra de tarefas |
+| `WS_EX_LAYERED` | transparência |
+| `WS_POPUP` | sem borda e sem barra de título |
+
+O documento do pop-up (`frontend/overlay/`) **não pode conter nada focável**
+(`input`, `button`, `a`, `[tabindex]`): mesmo com `WS_EX_NOACTIVATE`, o WebView2
+tenta tomar o foco se houver alvo.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Fyne / Gio (Go puro) | sem WebView: desenhar a UI de configurações a mão custa muito tempo em um projeto cujo diferencial é backend; Fyne não expõe estilos estendidos do Win32 |
+| Electron / Tauri | troca a linguagem do backend; Electron adiciona ~150 MB ao instalador |
+| `walk` (binding Win32) | ótimo para a janela nativa, mas a UI de histórico/dicionário vira muito código imperativo |
+| Só bandeja do sistema, sem janelas | não atende ao requisito do pop-up com onda de frequência |
+| Duas janelas do próprio Wails | o Wails v2 gerencia **uma** janela principal; a segunda precisaria dos estilos estendidos de qualquer jeito |
+
+**Trade-offs.** O pop-up custa um segundo WebView2 (~40 MB de RAM) e código
+Win32 que o Wails não cobre. Em troca, as duas janelas compartilham linguagem,
+tokens de CSS e a ponte de eventos. Plano B registrado: desenhar o pop-up com
+GDI/Direct2D em Go, o que elimina o WebView extra ao custo de escrever a onda de
+frequência a mão.
+
+**Consequência estrutural.** O Wails usa cgo (WebView2 no Windows, WebKitGTK no
+Linux). Para que `go build ./...`, `go vet ./...` e o CI não dependam de um
+toolchain C, a ponte com o Wails fica atrás da tag `wails`
+(`cmd/lunna-speak/main_wails.go`) e o entrypoint padrão roda o núcleo headless.
+Isso também dá um modo de depuração sem UI, útil de verdade.
+
+**Revisar se.** O Wails v3 estabilizar o suporte a múltiplas janelas com estilos
+estendidos — aí o pop-up deixa de precisar de código Win32 próprio.
+
+---
+
+## ADR-002 — whisper-server como processo filho via HTTP, em vez de cgo
+
+**Contexto.** O whisper.cpp é uma biblioteca C++. As formas de usá-la em Go são
+bindings cgo, ou executar o binário pré-compilado e falar com ele.
+
+**Decisão.** Executar o `whisper-server.exe` oficial como **processo filho** e
+falar HTTP em `127.0.0.1` com porta efêmera.
+
+Detalhes que não são negociáveis na implementação
+(`internal/adapters/whisper/supervisor.go`):
+
+- **Porta efêmera.** A configuração pede `port: 0`; o supervisor reserva uma
+  porta livre antes de subir o processo e a passa por argumento. Elimina o
+  clássico "porta 8080 ocupada" na máquina do usuário.
+- **Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.** Sem isso, um crash do
+  app deixa um `whisper-server` órfão consumindo 1–3 GB e segurando o modelo.
+- **`CREATE_NO_WINDOW`**, senão um console preto pisca a cada boot.
+- **Watchdog com backoff e teto (`maxRestarts`, padrão 3).** Reiniciar para
+  sempre esconderia um modelo corrompido.
+- **Trocar de modelo reinicia o processo.** O `whisper-server` carrega um modelo
+  por instância; manter duas instâncias vivas custaria GB de RAM.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Bindings cgo (`go-whisper`) | cgo no módulo principal contamina todo o build: cross-compile, CI e `go vet` passam a exigir toolchain C; e um segfault na inferência derruba o app inteiro |
+| Compilar o whisper.cpp no build do app | horas de CI, e o usuário perde a opção de trocar para a variante CUDA/Vulkan sem recompilar |
+| gRPC ou pipe nomeado em vez de HTTP | o binário oficial expõe HTTP; qualquer outra coisa exigiria manter um fork |
+
+**Trade-offs.** Custos: ~1 ms de serialização HTTP por ditado (irrelevante
+diante de centenas de ms de inferência), o WAV materializado em memória (120 s
+de áudio ≈ 3,8 MB) e a complexidade de supervisionar um processo. Ganhos: zero
+cgo no módulo principal, isolamento de crash, e trocar de aceleração é trocar de
+executável.
+
+**Revisar se.** Aparecer um binding cgo maduro **e** o projeto já tiver um
+pipeline de build com toolchain C por outro motivo.
+
+---
+
+## ADR-003 — malgo para captura de áudio: o único cgo do projeto
+
+**Contexto.** Capturar microfone exige callbacks em tempo real do driver. Em
+Windows isso significa WASAPI via COM.
+
+**Decisão.** `github.com/gen2brain/malgo` (binding de miniaudio), atrás de
+`ports.AudioCapture` e da tag de build `malgo`.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| WASAPI direto com `golang.org/x/sys/windows` | possível (COM + `IAudioClient`), e eliminaria o cgo; mas é o código de maior risco do projeto — buffer em tempo real, `CoInitialize` por thread, formatos mistos — por ganho pequeno |
+| `gordonklaus/portaudio` | exige PortAudio instalado na máquina do usuário: inviável para instalador de clique único |
+| `ebitengine/oto` | foca em *playback*, não em captura |
+| Chamar `ffmpeg.exe` como processo filho | mais um binário de 80 MB no instalador, e latência de start a cada ditado |
+
+**Trade-offs.** O cgo fica **contido em um pacote**: o build de release passa
+`-tags malgo` com MinGW presente, e o build padrão (CI, `go vet`,
+desenvolvimento em Linux) usa o stub ou o fake. As partes puras —
+`DownmixToMono`, `ResampleLinear` — ficam fora da tag e têm testes que rodam em
+qualquer plataforma.
+
+**Decisão embutida: reamostragem por interpolação linear**, não filtro polifase.
+O whisper trabalha em 16 kHz e a fala tem pouca energia acima de 8 kHz; o
+aliasing introduzido é inaudível para o modelo, e um FIR custaria CPU dentro do
+callback de áudio. Se o benchmark mostrar perda de WER atribuível a isso, a troca
+fica isolada em `ResampleLinear`.
+
+**Revisar se.** O benchmark apontar WER pior em microfones de 48 kHz, ou se o
+malgo virar um problema de distribuição (antivírus, tamanho).
+
+---
+
+## ADR-004 — Clipboard + Ctrl+V, em vez de digitar tecla a tecla
+
+**Contexto.** O texto tem de chegar em qualquer app: terminal, IDE, navegador,
+Office. As duas opções são colar via clipboard ou sintetizar as teclas.
+
+**Decisão.** Clipboard + `SendInput(Ctrl+V)` + **restauração do conteúdo
+anterior**. A digitação tecla a tecla (`KEYEVENTF_UNICODE`) existe como método
+alternativo, configurável.
+
+Sequência obrigatória, verificada em teste contra o fake
+(`TestOrdemDoClipboardEhSnapshotSetPasteRestore`):
+
+```
+FocusInfo → Snapshot → SetText → SendInput(Ctrl+V) → espera restoreDelayMs → Restore
+```
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Digitar tecla a tecla por padrão | ~1–2 ms/caractere: um parágrafo de 400 caracteres leva ~0,8 s, visível; terminais e IDEs reagem a cada tecla (autocomplete, auto-indent) e corrompem o texto; qualquer tecla do usuário no meio se intercala |
+| Automação UI (UIAutomation / `WM_SETTEXT`) | funciona em controles Win32 clássicos e falha em Electron, navegadores e terminais modernos — exatamente o público-alvo |
+| Colar e **não** restaurar o clipboard | sequestra o clipboard do usuário; inaceitável em uso diário |
+
+**Trade-offs e mitigações.**
+
+| Risco | Mitigação |
+|---|---|
+| clipboard é recurso global com lock | retry com backoff até ~200 ms, depois `ErrClipboardLocked` |
+| `Ctrl+V` é assíncrono: o app lê o clipboard **depois** da tecla | espera `restoreDelayMs` (padrão 150 ms) antes de restaurar; a validação exige ≥ 50 ms |
+| conteúdo rico (imagem, HTML) pode não ser restaurável por inteiro | `Snapshot.Lossy = true` e a UI avisa **uma vez** |
+| apps que ignoram `Ctrl+V` | método `type` configurável |
+| UIPI: `SendInput` é descartado em silêncio quando o alvo é elevado | `FocusInfo` detecta `Elevated` **antes** de colar e explica, em vez de o app parecer quebrado |
+| gerenciadores de clipboard registram o ditado | documentado em [`RISCOS.md`](RISCOS.md); `output.method = type` evita |
+
+**Revisar se.** Surgir relato recorrente de app que perde texto longo na
+colagem — aí vale uma heurística por executável.
+
+---
+
+## ADR-005 — SQLite sem cgo, SQL puro e migrations versionadas
+
+**Contexto.** Histórico e dicionário precisam de persistência local com busca e
+retenção.
+
+**Decisão.** SQLite via `modernc.org/sqlite` (SQLite transpilado para Go puro),
+acessado por `database/sql` com **SQL escrito a mão** e migrations embutidas por
+`embed.FS`.
+
+O driver é importado em **um único lugar**
+(`internal/platform/sqlitedriver`); os repositórios recebem um `*sql.DB` e nada
+mais.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| `mattn/go-sqlite3` | exige cgo — justamente o que os ADRs 002 e 003 evitam no módulo principal |
+| GORM / ent / sqlc | ORM esconde o SQL que é o ponto do exercício; `sqlc` seria defensável, mas adiciona geração de código para 2 tabelas e ~12 queries |
+| JSON no disco | sem busca, sem transação, e reescrever o arquivo inteiro a cada ditado corrompe em queda de energia |
+| BoltDB / Badger | sem consulta por texto; histórico pede `LIKE` e ordenação |
+
+**Trade-offs.** O `modernc.org/sqlite` é mais lento que o C em carga pesada e
+pesa ~15 MB no binário. Para a carga real deste app — uma inserção por ditado,
+uma listagem por abertura de tela — isso é irrelevante, e o build cruzado sem
+cgo vale muito mais.
+
+**Decisões dentro do esquema** (detalhes em [`DATABASE.md`](DATABASE.md)):
+
+- cada migration roda em **uma transação** junto com o registro em
+  `schema_migrations`: ou vale inteira, ou não vale;
+- **banco mais novo que o binário é recusado** com erro claro (usuário instalou
+  versão antiga por cima), em vez de corromper dados;
+- `journal_mode = WAL` + `synchronous = NORMAL`: a UI lê o histórico sem
+  bloquear a escrita do ciclo, e não há `fsync` por inserção no caminho quente;
+- pool de **uma** conexão: SQLite escreve melhor com um escritor, e um pool
+  maior só geraria `SQLITE_BUSY`;
+- `variants` como JSON em `TEXT`, não tabela filha: o dicionário é lido inteiro
+  em memória a cada ciclo, então um `JOIN` por ditado não compraria nada;
+- busca com `LIKE ... ESCAPE '\'` e curingas escapados — um `%` digitado pelo
+  usuário é literal (testado).
+
+**Revisar se.** O histórico passar de ~10⁵ linhas e a busca ficar lenta: aí entra
+FTS5, que o `modernc` suporta.
+
+---
+
+## ADR-006 — Modelo `small` por padrão; GPU pela variante do binário
+
+**Contexto.** Qualidade, latência e memória são um triângulo. O vocabulário alvo
+é pt-BR técnico (dev/infra), onde o modelo erra mais.
+
+**Decisão.** `ggml-small` (466 MB) como padrão, `ggml-large-v3-turbo` (1,5 GB)
+opcional. Download no primeiro uso, com **SHA-256 verificado** contra um catálogo
+que vive no **código**.
+
+Por que o catálogo no código, e não em um JSON remoto: o hash só protege o
+usuário se o valor esperado vier de fonte auditável. Um manifesto baixado da
+mesma origem do arquivo não protege de nada. Enquanto um hash estiver vazio no
+catálogo, `Ensure` **recusa** o download (`ErrModelUnknown`) — baixar 500 MB sem
+poder verificar é pior que falhar.
+
+Download retomável (HTTP Range) gravando em `<nome>.part`, renomeado para o nome
+final **só depois** da verificação: nunca existe arquivo com nome definitivo e
+conteúdo não verificado.
+
+**GPU.** O `whisper-server` não tem flag de vendor: a aceleração é definida pelo
+**pacote** (`cpu`, `cublas`, `vulkan`). Então a configuração `whisper.gpu`
+seleciona qual binário usar, e o instalador embarca a variante CPU (funciona em
+qualquer máquina); a de GPU é baixada sob demanda pela UI.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| `tiny`/`base` por padrão | WER inaceitável em pt-BR técnico — confunde termos como `kubectl`, `gRPC`, `Terraform` |
+| `large-v3` (não turbo) por padrão | 3 GB e ~3× mais lento que o turbo com ganho pequeno em ditado curto |
+| Embarcar o modelo no instalador | instalador de 500 MB a 1,5 GB; e o download já verifica integridade |
+| Escolher o modelo automaticamente pelo hardware | heurística opaca; o benchmark expõe os números e o usuário escolhe |
+
+**Trade-offs.** Primeira execução exige rede e alguns minutos de download — o
+pior momento de UX do app, mitigado por barra de progresso, retomada e um
+caminho offline (`scripts/fetch-model.ps1`). O `small` erra mais que o turbo; o
+dicionário no `initial_prompt` existe justamente para fechar parte dessa lacuna,
+e o [benchmark](BENCHMARK.md) mede quanto.
+
+**Revisar se.** Os números do benchmark mostrarem o turbo dentro do orçamento de
+latência na máquina mediana do público-alvo.
+
+---
+
+## ADR-007 — Configuração em JSON, com overrides de ambiente
+
+**Contexto.** Precisa de arquivo editável a mão, override por ambiente (CI,
+teste, máquina corporativa) e validação com mensagem útil.
+
+**Decisão.** JSON (`%LOCALAPPDATA%\lunna-speak\config.json`), **só biblioteca
+padrão**, com precedência `ambiente > arquivo > padrões` e escrita atômica
+(`.tmp` + `os.Rename`).
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| TOML | mais agradável de editar, mas Go não traz parser na stdlib: uma dependência inteira por conforto marginal, em um app cuja UI edita a config |
+| YAML | idem, com superfície de ambiguidade maior |
+| Registro do Windows | não versionável, não copiável, não diffável |
+| Só UI, sem arquivo | impede automação e suporte ("me manda seu config.json") |
+
+**Trade-offs.** JSON não aceita comentário — compensado por `CONFIG.md`
+documentando cada chave e pela validação, que nomeia o campo errado. A lista de
+variáveis `LUNNA_*` é **explícita** no código: uma variável com nome errado é
+ignorada em vez de alterar algo inesperado.
+
+**Decisões embutidas:**
+
+- **arquivo corrompido não é sobrescrito.** O erro é reportado, o app sobe com
+  os padrões e a UI oferece "restaurar padrões". Apagar a config do usuário em
+  silêncio é perda de dado.
+- **`Validate()` agrega todos os problemas** em um `*ValidationError`. Reportar
+  um por vez obrigaria a salvar várias vezes para descobrir todos.
+- **`postprocess.llm.endpoint` só aceita loopback.** Apontar para a internet é
+  **recusado**, não avisado: é o que sustenta a promessa de "100% local".
+- **`whisper.host` só aceita loopback**, pelo mesmo motivo.
+- **`audio.sampleRate` e `channels` são validados contra o formato canônico**:
+  aparecem na config para diagnóstico, não para ajuste.
+
+---
+
+## ADR-008 — Push-to-talk por polling, e não por hook de teclado
+
+**Contexto.** `RegisterHotKey` entrega `WM_HOTKEY` no *press*. **Não existe
+mensagem de release.** Push-to-talk precisa saber quando a tecla sobe.
+
+**Decisão.** Receber o press por `WM_HOTKEY` e, a partir daí, consultar
+`GetAsyncKeyState` a cada `releasePollMs` (padrão 15 ms) até o bit cair.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| `SetWindowsHookEx(WH_KEYBOARD_LL)` | dá o release exato, mas coloca o processo no caminho de **toda** tecla do sistema: um travamento nosso trava o teclado inteiro, e antivírus/EDR sinalizam a técnica (é a mesma de keyloggers) |
+| Raw Input (`WM_INPUT`) | registra o dispositivo inteiro: recebemos todas as teclas, com os mesmos problemas de privacidade e de desempenho |
+| Toggle (aperta para iniciar, aperta para parar) | muda o produto: o requisito é segurar e falar |
+
+**Trade-offs.** Custo: ~15 ms de latência na detecção do release, que entram no
+orçamento de latência documentado em [`BENCHMARK.md`](BENCHMARK.md), e ~0,1% de
+um core durante a gravação. Ganho: o processo **nunca** vê teclas que não sejam
+o próprio atalho — o que, em um app que grava áudio, é exatamente a propriedade
+que se quer poder afirmar.
+
+`MOD_NOREPEAT` é sempre aplicado: sem ele, a repetição de tecla dispararia um
+`WM_HOTKEY` por repetição e vários ciclos (testado).
+
+**Revisar se.** 15 ms virar uma fração relevante da latência total — hoje é
+~1–2% dela.
+
+---
+
+## ADR-009 — Build tags em vez de mocks para o código de plataforma
+
+**Contexto.** O app é só-Windows, mas o desenvolvimento e o CI rodam também em
+Linux. Código Win32 não compila fora do Windows.
+
+**Decisão.** Cada adaptador de plataforma tem um par de arquivos:
+
+```
+listener_windows.go   //go:build windows   → implementação real
+listener_other.go     //go:build !windows  → devolve ErrUnsupportedPlatform
+```
+
+E as partes **puras** ficam **fora** das tags, com teste em qualquer plataforma:
+o parser de combo de atalho (`ParseCombo`), o downmix e a reamostragem
+(`DownmixToMono`, `ResampleLinear`), o encoder WAV, a montagem de argumentos do
+`whisper-server`, o `initial_prompt` do dicionário.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Tudo em um arquivo com `if runtime.GOOS == "windows"` | não compila: os símbolos Win32 não existem fora do Windows |
+| CI só no Windows | perde o sinal que impede Win32 de vazar para as camadas de cima — e todo desenvolvimento em container Linux ficaria sem `go test` |
+| Mocks gerados (`mockgen`) | geração de código para interfaces que mudam durante o projeto; os fakes escritos a mão ainda servem de documentação executável do contrato (o fake de clipboard registra a ordem das chamadas) |
+
+**Trade-offs.** Dobra o número de arquivos dos adaptadores de plataforma e
+exige disciplina: o stub precisa implementar a mesma interface (garantido por
+`var _ ports.X = (*T)(nil)` nos dois arquivos). Em troca, `go build ./...`,
+`go vet ./...` e `go test ./...` rodam em Linux, e o ciclo completo de ditado
+tem teste de integração com fakes — sem Windows, sem whisper-server, sem SQLite.
