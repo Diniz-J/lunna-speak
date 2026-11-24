@@ -28,7 +28,6 @@ func (o *Orchestrator) startRecording(ctx context.Context, at time.Time) {
 	cfg := o.deps.Config()
 	der := cfg.Derive()
 	o.cycleID.Add(1)
-	o.recStart = at
 
 	frames, err := o.deps.Capture.Start(ctx, captureConfigFrom(cfg))
 	if err != nil {

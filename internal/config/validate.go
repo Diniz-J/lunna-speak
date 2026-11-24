@@ -106,8 +106,8 @@ func (c Config) Validate() error {
 	}
 
 	// Whisper
-	if c.Whisper.Host != "127.0.0.1" && c.Whisper.Host != "localhost" {
-		add("whisper.host", "o motor so pode escutar em loopback")
+	if !isLoopback(c.Whisper.Host) {
+		add("whisper.host", "o motor so pode escutar em loopback (127.0.0.1 / localhost / ::1)")
 	}
 	if c.Whisper.Port < 0 || c.Whisper.Port > 65535 {
 		add("whisper.port", "esperado 0..65535 (0 = automatico)")

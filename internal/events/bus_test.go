@@ -40,6 +40,35 @@ func TestEventoConfiavelExpulsaDescartavel(t *testing.T) {
 	}
 }
 
+func TestFilaCheiaDeConfiaveisDescartaOMaisAntigoEContaPerdaCritica(t *testing.T) {
+	// Fila cheia so de eventos confiaveis: nao ha descartavel para expulsar,
+	// entao Publish precisa descartar o confiavel MAIS ANTIGO e incrementar a
+	// perda critica. E o caminho que "deveria ficar em zero" em producao.
+	b := events.New(3)
+	b.Publish(uibridge.EventStateChanged, 0)
+	b.Publish(uibridge.EventStateChanged, 1)
+	b.Publish(uibridge.EventStateChanged, 2)
+	b.Publish(uibridge.EventStateChanged, 3)
+
+	if got := b.CriticalLoss(); got != 1 {
+		t.Fatalf("CriticalLoss = %d, quer 1", got)
+	}
+	if got := b.Dropped(); got != 1 {
+		t.Fatalf("Dropped = %d, quer 1", got)
+	}
+
+	got := b.Drain()
+	if len(got) != 3 {
+		t.Fatalf("len = %d, quer 3", len(got))
+	}
+	if got[0].Payload != 1 {
+		t.Fatalf("mais antigo = %v, deveria ter sido descartado (esperado 1)", got[0].Payload)
+	}
+	if got[len(got)-1].Payload != 3 {
+		t.Fatalf("mais recente = %v, quer 3", got[len(got)-1].Payload)
+	}
+}
+
 func TestPublishEhConcorrenteESequencial(t *testing.T) {
 	b := events.New(1024)
 	var wg sync.WaitGroup

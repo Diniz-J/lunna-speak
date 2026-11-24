@@ -206,9 +206,23 @@ func (d *Dictionary) PromptFor(_ context.Context, budget int) (string, error) {
 		// Desempate alfabetico ignorando caixa, igual ao COLLATE NOCASE do
 		// SQLite: os dois repositorios tem de produzir o MESMO
 		// initial_prompt, senao o benchmark compararia coisas diferentes.
-		return strings.ToLower(terms[i].Term) < strings.ToLower(terms[j].Term)
+		return noCaseKey(terms[i].Term) < noCaseKey(terms[j].Term)
 	})
 	return BuildPrompt(terms, budget), nil
+}
+
+// noCaseKey reproduz a ordenacao do COLLATE NOCASE do SQLite: dobra APENAS
+// A-Z ASCII e compara byte a byte. strings.ToLower dobraria tambem letras
+// acentuadas e divergiria do SQLite em termos como "São" vs "SAO", quebrando a
+// igualdade de initial_prompt entre os dois repositorios exigida pelo benchmark.
+func noCaseKey(s string) string {
+	b := []byte(s)
+	for i := range b {
+		if b[i] >= 'A' && b[i] <= 'Z' {
+			b[i] += 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // Replacements implementa ports.DictionaryRepository.

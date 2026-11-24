@@ -116,16 +116,17 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Timeout: cfg.Derive().RequestTimeout,
 	})
 	engine := whisper.NewSupervisor(whisper.SupervisorOptions{
-		BinaryPath:     cfg.Whisper.BinaryPath,
-		ModelPath:      modelMgr.Path(domain.ModelID(cfg.Model.Active)),
-		ModelID:        domain.ModelID(cfg.Model.Active),
-		Host:           cfg.Whisper.Host,
-		Port:           cfg.Whisper.Port,
-		Threads:        cfg.Whisper.Threads,
-		GPU:            cfg.Whisper.GPU,
-		Language:       cfg.Model.Language,
-		StartupTimeout: cfg.Derive().StartupTimeout,
-		MaxRestarts:    cfg.Whisper.MaxRestarts,
+		BinaryPath:       cfg.Whisper.BinaryPath,
+		ModelPath:        modelMgr.Path(domain.ModelID(cfg.Model.Active)),
+		ModelID:          domain.ModelID(cfg.Model.Active),
+		ResolveModelPath: modelMgr.Path,
+		Host:             cfg.Whisper.Host,
+		Port:             cfg.Whisper.Port,
+		Threads:          cfg.Whisper.Threads,
+		GPU:              cfg.Whisper.GPU,
+		Language:         cfg.Model.Language,
+		StartupTimeout:   cfg.Derive().StartupTimeout,
+		MaxRestarts:      cfg.Whisper.MaxRestarts,
 		Health: func(ctx context.Context, endpoint string) error {
 			c := whisper.NewClient(whisper.Options{Endpoint: endpoint, Timeout: 2 * time.Second})
 			return c.Health(ctx)

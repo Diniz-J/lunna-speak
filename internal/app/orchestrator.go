@@ -71,9 +71,6 @@ type Orchestrator struct {
 	modeVal atomic.Value // string (domain.Mode)
 	cycleID atomic.Uint64
 
-	// recStart marca o inicio da gravacao corrente (para o cronometro da UI).
-	recStart time.Time
-
 	// recording guarda o controle da gravacao em andamento.
 	recStop chan struct{}
 	recDone chan recResult

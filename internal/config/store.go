@@ -33,13 +33,19 @@ const EnvPrefix = "LUNNA_"
 //   - Arquivo corrompido NAO e sobrescrito automaticamente: o erro e
 //     retornado, o app sobe com os padroes e a UI oferece "restaurar padroes".
 //     Apagar a configuracao do usuario em silencio seria perda de dado.
-//   - Save escreve em "<arquivo>.tmp" e renomeia (os.Rename e atomico no mesmo
-//     volume, inclusive no NTFS), de modo que uma queda no meio da escrita
-//     nunca deixa um JSON truncado.
+//   - Save escreve em um temporario de nome unico e renomeia (os.Rename e
+//     atomico no mesmo volume, inclusive no NTFS), de modo que uma queda no
+//     meio da escrita nunca deixa um JSON truncado. Escritas concorrentes sao
+//     serializadas por saveMu.
 type Store struct {
 	mu   sync.RWMutex
 	path string
 	cur  Config
+	// saveMu serializa as escritas de Save ponta a ponta: duas chamadas
+	// concorrentes nunca disputam o mesmo arquivo temporario nem deixam cur
+	// inconsistente com o disco. Separado de mu para nao bloquear Current()
+	// durante a escrita.
+	saveMu sync.Mutex
 }
 
 // NewStore cria o Store apontando para dir/config.json.
@@ -62,7 +68,10 @@ type LoadResult struct {
 // Load le o arquivo, aplica os overrides de ambiente e valida.
 func (s *Store) Load() (LoadResult, error) {
 	cfg := Default()
-	res := LoadResult{}
+	// res.Config comeca com padroes independentes: qualquer retorno por erro
+	// entrega uma config valida, para um caller que ignore o err nao rodar com
+	// zero-value (SampleRate=0 etc.). O sucesso sobrescreve com a config lida.
+	res := LoadResult{Config: Default()}
 
 	data, err := os.ReadFile(s.path)
 	switch {
@@ -114,15 +123,35 @@ func (s *Store) Save(cfg Config) error {
 	}
 	data = append(data, '\n')
 
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return domain.Wrap("config.Save", "nao foi possivel criar o diretorio de dados", err)
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+
+	// Serializa as escritas concorrentes: cada Save grava em um temporario
+	// proprio (nome unico via CreateTemp) e o rename, atomico no mesmo volume,
+	// promove o arquivo inteiro de uma vez. Sem isso, duas escritas no mesmo
+	// ".tmp" fixo poderiam se intercalar e um rename promoveria lixo truncado.
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
+	tmp, err := os.CreateTemp(dir, FileName+".*.tmp")
+	if err != nil {
+		return domain.Wrap("config.Save", "nao foi possivel criar o arquivo temporario", err)
+	}
+	tmpName := tmp.Name()
+	// Em qualquer saida por erro, remove o temporario (apos um rename bem
+	// sucedido o arquivo ja nao existe e o Remove e um no-op ignorado).
+	defer func() { _ = os.Remove(tmpName) }()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
 		return domain.Wrap("config.Save", "nao foi possivel gravar o arquivo temporario", err)
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		_ = os.Remove(tmp)
+	if err := tmp.Close(); err != nil {
+		return domain.Wrap("config.Save", "nao foi possivel finalizar o arquivo temporario", err)
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
 		return domain.Wrap("config.Save", "nao foi possivel substituir o arquivo de configuracao", err)
 	}
 
