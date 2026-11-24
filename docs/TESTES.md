@@ -1,0 +1,191 @@
+# Estratégia de testes
+
+Princípio: **o que dá para testar sem Windows, testa-se sem Windows.** O
+ports/adapters existe para isso. O que sobra é uma lista curta e explícita de
+verificações manuais — e ela está aqui, não na cabeça de ninguém.
+
+```powershell
+.\scripts\check.ps1          # gofmt, vet, build nativo e cruzado, testes
+.\scripts\check.ps1 -Race    # inclui go test -race
+```
+
+---
+
+## 1. O que é coberto por teste automatizado
+
+### Testes de unidade sobre código puro
+
+| Pacote | Cobre | Por que importa |
+|---|---|---|
+| `domain` | tabela de transições, `Busy()`, cadeia de erros com `Hint` | a máquina de estados é o coração; transição inválida tem de ser **erro**, não no-op |
+| `dsp` | RMS, pico, clipping, escala em dB, FFT, bandas logarítmicas | o teste alimenta uma senoide de 1 kHz e verifica que o pico cai no terço médio das 24 bandas; silêncio dá bandas zeradas |
+| `config` | padrões válidos, agregação de problemas, parser de combo, round-trip do store, arquivo corrompido | validação é a primeira linha de defesa contra "o app não liga" |
+| `events` | política de backpressure, `Seq` monotônico, concorrência, `Notify` não bloqueante | 30 eventos/s é onde um bug de fila aparece |
+| `hotkey/win32` | `ParseCombo` e `Describe` | o parser é puro: roda em Linux e cobre o que o usuário digita errado |
+| `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo` |
+| `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse` | o formato do WAV e o JSON do servidor são contratos externos |
+| `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash | integridade de 500 MB não se confere "no olho" |
+| `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
+| `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa | se a ordem inverter, `cube` come o início de `cube cuttle` |
+| `postproc/llm` | `AcceptableRewrite` | guarda-corpo contra alucinação do LLM |
+| `vad/energy` | detecção, histerese, reset | — |
+| `observability` | percentis, janela deslizante | o benchmark depende desses números |
+
+### Testes de integração do ciclo completo, com fakes
+
+`internal/app/orchestrator_test.go` monta o **pipeline inteiro** — captura →
+transcrição → pós-processamento → colagem → persistência → eventos — usando
+apenas fakes. Roda em Linux, em segundos, sem Windows, sem `whisper-server` e
+sem arquivo de banco:
+
+| Teste | O que prova |
+|---|---|
+| `TestCicloCompletoColaOTexto` | o caminho feliz chega ao injetor com o texto correto |
+| `TestOrdemDoClipboardEhSnapshotSetPasteRestore` | a sequência obrigatória do ADR-004, e que o conteúdo anterior volta |
+| `TestDicionarioVaiNoInitialPrompt` | o `initial_prompt` é montado e `language=pt` é enviado |
+| `TestFalaCurtaNaoChamaOMotor` | `minSegmentMs` barra toque acidental **antes** de gastar 300 ms de inferência |
+| `TestFalhaDoMotorLevaAoEstadoDeErro` | `code = engine_unavailable`, nada é colado, e falar de novo limpa o erro |
+| `TestCancelDuranteGravacaoDescartaOAudio` | cancelar não chama o motor |
+| `TestPressRepetidoDuranteCicloEhIgnorado` | o segundo *press* não gera um segundo ditado |
+| `TestFalhaAoGravarHistoricoNaoImpedeAColagem` | persistência não é caminho crítico |
+| `TestFalhaNaColagemRegistraHistoricoComInjectedFalse` | o texto não se perde quando o clipboard trava |
+| `TestModoPromptLigaPeloAppEmFoco` | `WindowsTerminal.exe` em foco ⇒ modo prompt |
+| `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
+| `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
+
+### Os fakes
+
+Escritos a mão, não gerados — eles documentam o contrato de forma executável
+([ADR-009](DECISOES.md#adr-009--build-tags-em-vez-de-mocks-para-o-código-de-plataforma)):
+
+| Fake | Recursos relevantes |
+|---|---|
+| `audio/fake` | áudio pré-carregado ou senoide; `Realtime` entrega no ritmo real (para medir a taxa de 30 fps); `FailOnStart` e `CloseErr` simulam microfone tomado |
+| `whisper/fake` | texto fixo ou função do pedido; `Latency` respeitando `ctx` (testa timeout e cancelamento); grava os pedidos para asserção do `initial_prompt` |
+| `inject/fake` | registra a **sequência** de operações do clipboard; `Elevated()` simula UIPI |
+| `hotkey/fake` | injeta press/release; `ConflictOn` simula atalho já tomado |
+| `storage/memory` | `FailWith` no `Append` para o teste de "persistência não é crítica" |
+
+### Verificações estruturais (feitas pelo compilador e pelo CI)
+
+- `var _ ports.X = (*T)(nil)` em cada adaptador — inclusive nos stubs
+  `_other.go`, que por isso não podem sair de sincronia com a interface.
+- O job `linux` do CI compila e testa em Linux: **importar Win32 fora de um
+  arquivo `*_windows.go` quebra o build** ali.
+- `go vet` cruzado para `windows/amd64` com `CGO_ENABLED=0`.
+- `go mod tidy` sem diff.
+- `go test -race ./...` no Windows: o pipeline tem cinco goroutines
+  interagindo, e é exatamente a classe de bug mais provável aqui.
+
+### O que deliberadamente **não** é testado automaticamente
+
+- **Corpo dos adaptadores Win32.** Testar `SendInput` exigiria uma sessão
+  interativa com janela em foco; um teste que mocka a API do Windows só testaria
+  o mock.
+- **Qualidade da transcrição.** Não é teste, é medição — vai para
+  [`BENCHMARK.md`](BENCHMARK.md) com conjunto versionado e números comparáveis.
+- **Aparência da UI.** Teste de screenshot em duas janelas, uma delas
+  translúcida e sem borda, custa mais do que entrega.
+
+---
+
+## 2. O que exige teste manual no Windows
+
+Checklist de release. Cada item tem o **motivo** de não ser automatizável e o
+resultado esperado.
+
+### Atalho global
+
+| # | Verificação | Esperado |
+|---|---|---|
+| A1 | Segurar e soltar `Ctrl+Alt+Space` com o Notepad em foco | pop-up aparece ao segurar, texto colado ao soltar |
+| A2 | Mesmo teste com o app em foco | texto vai para a janela principal (confirma que o pop-up **não** rouba foco) |
+| A3 | Registrar um atalho já usado por outro programa | `ErrHotkeyConflict` com mensagem clara, app continua funcionando |
+| A4 | Toque rápido no atalho (< `minHoldMs`) | nenhum ciclo iniciado |
+| A5 | Segurar por 10 s | sem repetição de ciclo (`MOD_NOREPEAT`) |
+| A6 | Janela de processo **elevado** em foco (ex.: `cmd` como admin) | o atalho não chega; mensagem explicando (limitação de UIPI, [RISCOS R-02](RISCOS.md)) |
+
+*Não automatizável:* `RegisterHotKey` depende de uma sessão interativa com fila
+de mensagens e foco real.
+
+### Colagem
+
+| # | Verificação | Esperado |
+|---|---|---|
+| B1 | Windows Terminal, VS Code, Chrome, Word, Slack | texto colado corretamente nos cinco |
+| B2 | Clipboard com texto antes do ditado | conteúdo anterior restaurado |
+| B3 | Clipboard com **imagem** antes do ditado | aviso de restauração parcial, uma vez só |
+| B4 | Gerenciador de clipboard ativo (Ditto, Win+V) | registra o ditado — comportamento conhecido, documentado |
+| B5 | Texto de ~2000 caracteres | colado inteiro, sem truncar |
+| B6 | `output.method = type` em um terminal | digitação funciona, visivelmente mais lenta |
+| B7 | Clipboard travado por outro processo durante a colagem | `clipboard_locked`, texto salvo no histórico, "colar de novo" funciona |
+
+*Não automatizável:* o comportamento varia por app de destino, que é justamente
+o que se quer verificar.
+
+### Áudio
+
+| # | Verificação | Esperado |
+|---|---|---|
+| C1 | Microfone padrão | onda de frequência reage à voz |
+| C2 | Trocar de microfone com o app aberto | o novo dispositivo é usado no ciclo seguinte |
+| C3 | Desconectar o microfone USB **durante** a gravação | `device_unavailable`, sem travar |
+| C4 | Permissão de microfone negada nas Configurações do Windows | mensagem apontando a configuração do sistema |
+| C5 | Microfone tomado em modo exclusivo por outro app | `device_unavailable` com explicação |
+| C6 | Dispositivo de 48 kHz estéreo | transcrição normal (confirma downmix e reamostragem) |
+| C7 | Falar por 3 minutos com `maxSegmentSeconds = 120` | áudio truncado no início, aviso na UI, sem estouro de memória |
+
+### Motor
+
+| # | Verificação | Esperado |
+|---|---|---|
+| D1 | Primeiro boot sem modelo | download com progresso, SHA-256 verificado, ciclo funciona depois |
+| D2 | Matar o `whisper-server.exe` no Gerenciador de Tarefas | watchdog reinicia; o ditado em voo falha com `engine_unavailable` |
+| D3 | Matar o `lunna-speak.exe` | o `whisper-server` morre junto (Job Object) — verificar no Gerenciador |
+| D4 | Corromper o `.bin` do modelo | `ErrChecksumMismatch`, oferta de baixar de novo |
+| D5 | Trocar `ggml-small` → `large-v3-turbo` pela UI | motor reinicia, novo modelo em uso, sem reiniciar o app |
+| D6 | Porta ocupada em `whisper.port` fixo | erro claro (com `port: 0` não acontece) |
+| D7 | Máquina sem GPU com `gpu = cuda` | erro claro, sugestão de voltar para `auto` |
+
+### Instalação
+
+| # | Verificação | Esperado |
+|---|---|---|
+| E1 | Instalar em Windows 11 limpo | sem UAC (instalação por usuário) |
+| E2 | Primeira execução do instalador baixado | aviso do SmartScreen; "Mais informações" → "Executar assim mesmo" ([RELEASE](RELEASE.md)) |
+| E3 | Windows sem WebView2 | instalador avisa antes, não abre janela branca |
+| E4 | Desinstalar | binários saem; **config, histórico e modelos ficam** (por decisão) |
+| E5 | Reinstalar por cima | configuração e histórico preservados |
+| E6 | Tarefa "iniciar com o Windows" | app sobe na bandeja após reboot |
+
+### Diagnóstico
+
+| # | Verificação | Esperado |
+|---|---|---|
+| F1 | `lunnactl doctor` em máquina saudável | tudo OK, nada PENDENTE depois da implementação completa |
+| F2 | `lunnactl doctor` sem modelo | `AVISO` no modelo, demais verificações continuam |
+| F3 | `config.json` corrompido à mão | app sobe com padrões, **arquivo preservado**, UI avisa |
+
+---
+
+## 3. CI
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — três jobs:
+
+| Job | Runner | Passos |
+|---|---|---|
+| `windows` | `windows-latest` | `gofmt -l` (falha se houver saída) → `go vet` → `staticcheck` → `go build` → `go test` → `go test -race` |
+| `linux` | `ubuntu-latest` | build e testes nativos → build cruzado `windows/amd64` com `CGO_ENABLED=0` → `go vet` cruzado |
+| `tidy` | `ubuntu-latest` | `go mod tidy` e `git diff --exit-code` |
+
+Ordem deliberada do mais rápido para o mais lento, para falhar cedo.
+`concurrency` cancela execuções anteriores do mesmo ref.
+
+**Por que não há cobertura mínima como gate.** Boa parte do código é adaptador
+de plataforma, que não roda no CI; uma meta de porcentagem premiaria testar
+getters e penalizaria o código de borda, que é honestamente verificado à mão.
+O que vale é a lista de comportamentos acima — e ela é explícita.
+
+**O que entra no CI junto com a implementação:** o job com `-tags malgo`
+(o runner `windows-latest` já traz MinGW) e o build com `-tags wails`, hoje fora
+do CI para mantê-lo rápido e sem toolchain C.
