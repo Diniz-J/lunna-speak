@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lunna-speak</title>
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="main.css">
+</head>
+<body>
+  <!--
+    Esqueleto da janela principal. As seções abaixo correspondem 1:1 aos
+    métodos de uibridge.API; nenhuma delas tem lógica ainda.
+  -->
+  <header class="topbar">
+    <h1>lunna-speak</h1>
+    <span id="engine-status" class="pill" data-state="unknown">motor: —</span>
+    <span id="state" class="pill" data-state="idle">ocioso</span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="history">Histórico</button>
+    <button role="tab" data-tab="settings">Configurações</button>
+    <button role="tab" data-tab="dictionary">Dicionário</button>
+    <button role="tab" data-tab="models">Modelos</button>
+    <button role="tab" data-tab="diagnostics">Diagnóstico</button>
+  </nav>
+
+  <main>
+    <!-- ListHistory / DeleteHistory / PasteAgain -->
+    <section id="tab-history" role="tabpanel"></section>
+    <!-- GetConfig / SetConfig / ListDevices / TestHotkey -->
+    <section id="tab-settings" role="tabpanel" hidden></section>
+    <!-- ListTerms / UpsertTerm / DeleteTerm -->
+    <section id="tab-dictionary" role="tabpanel" hidden></section>
+    <!-- ListModels / DownloadModel / SelectModel / RemoveModel -->
+    <section id="tab-models" role="tabpanel" hidden></section>
+    <!-- Diagnostics -->
+    <section id="tab-diagnostics" role="tabpanel" hidden></section>
+  </main>
+
+  <script type="module" src="../shared/bridge.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
