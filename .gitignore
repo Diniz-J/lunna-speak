@@ -25,14 +25,17 @@ pnpm-debug.log*
 frontend/dist/
 
 # ===== Build / distribuicao =====
-build/bin/
-build/
-dist/
+# Ancorados na raiz (com "/" na frente) de proposito: sem isso, "models/"
+# tambem esconderia internal/adapters/models/ e "build/" qualquer pasta build.
+/build/
+/dist/
 
-# ===== Modelos de IA (whisper) =====
+# ===== Motor e modelos de IA (whisper.cpp) =====
+# Baixados por scripts/fetch-*.ps1; nunca versionados.
 *.bin
 *.gguf
-models/
+/models/
+/engine/
 
 # ===== Banco local =====
 *.db
@@ -46,7 +49,7 @@ models/
 
 # ===== Logs =====
 *.log
-logs/
+/logs/
 
 # ===== Windows =====
 Thumbs.db
@@ -65,6 +68,8 @@ $RECYCLE.BIN/
 *~
 .DS_Store
 
-# ===== Instrucoes locais do Claude (nunca versionar) =====
+# ===== Arquivos locais de ferramentas de editor (nunca versionar) =====
 CLAUDE.md
 CLAUDE.local.md
+.cursorrules
+.aider*
