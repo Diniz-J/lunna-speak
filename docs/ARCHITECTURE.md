@@ -240,8 +240,12 @@ evento; divergência mostra erro em vez de quebrar em silêncio.
 
 ### Backend → UI (eventos)
 
-Envelope comum: `{type, seq, ts, payload}`. `seq` é monotônico por processo e
-permite à UI detectar perda.
+Cada evento é emitido pelo **nome** (coluna *Evento*) com o payload abaixo como
+dado — é assim que o frontend assina (`on('state.changed', p => …)`), sem
+envelope ao redor; os DTOs em `internal/uibridge/contract.go` são structs
+planos. Internamente o barramento (`internal/events`, `ports.Event`) carimba
+cada evento com `seq`/`ts` para a política de descarte e o diagnóstico, mas
+esses campos ficam na camada de drenagem, não no payload que a UI recebe.
 
 | Evento | Classe | Taxa | Payload |
 |---|---|---|---|

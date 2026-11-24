@@ -63,7 +63,12 @@ export async function handshake() {
 export function levelsBuffer() {
   let latest = null;
   on(Events.AudioLevels, (p) => { latest = p; });
-  return { take: () => latest };
+  return {
+    take: () => latest,
+    // clear zera o último quadro. Fora da gravação não chegam mais níveis, e
+    // sem isso o take() devolveria para sempre o quadro congelado.
+    clear: () => { latest = null; },
+  };
 }
 
 /** Chamadas UI -> backend. Cada função é um método de uibridge.API. */
