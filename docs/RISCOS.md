@@ -23,8 +23,17 @@ adicionar um botão de fechar.
 (ADR-001). Elimina o risco e ~40 MB de RAM, ao custo de escrever a onda de
 frequência a mão.
 
-**Como validar cedo:** o item A2 do checklist manual ("ditar com o app em foco")
-é um protótipo de 50 linhas. Vale fazer **antes** de construir a UI inteira.
+**Como validar cedo:** existe um experimento para isto em
+[`prototypes/popup-sem-foco/`](../prototypes/popup-sem-foco/). Ele cria a janela
+Win32 nua, depois a mesma com um controle focável dentro, e decide por três
+sinais independentes — `GetForegroundWindow` inalterado, `GetActiveWindow` da
+thread em zero, e nenhum `WM_ACTIVATE`/`WM_SETFOCUS` no window proc — em vez de
+depender de inspeção visual. Rode **antes** de construir a UI.
+
+Os dois primeiros estágios são Go puro e já compilam. **O estágio 3 — o WebView2
+dentro do pop-up — continua em aberto**, e é onde o risco realmente vive: ele
+roda em processo separado e suas regras de ativação não são as de um controle
+filho. Estágios 1 e 2 verdes são condição necessária, não suficiente.
 
 ### R-02 — UIPI: nada funciona contra janelas elevadas
 
