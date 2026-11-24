@@ -1,0 +1,26 @@
+/*
+  O pop-up é desenhado em uma janela sem borda e translúcida; o fundo da página
+  precisa ser transparente para que só o cartão apareça.
+*/
+body.overlay { background: transparent; overflow: hidden; user-select: none; }
+
+.overlay-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 4px;
+  border-radius: 14px;
+  background: rgba(16, 18, 24, 0.92);
+  border: 1px solid #2a2e37;
+}
+
+.indicator { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.indicator[data-state="recording"]    { background: var(--danger); }
+.indicator[data-state="transcribing"] { background: var(--accent); }
+.indicator[data-state="injecting"]    { background: var(--ok); }
+
+.overlay-text  { margin: 0; font-size: 13px; max-width: 420px; }
+.overlay-timer { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#waveform { display: block; }
