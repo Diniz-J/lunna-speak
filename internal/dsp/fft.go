@@ -106,10 +106,12 @@ func hann(n int) []float32 {
 // logEdges distribui as bandas logaritmicamente entre 80 Hz e 8 kHz (faixa
 // util da voz na taxa canonica de 16 kHz).
 func logEdges(sampleRate, size, bands int) []int {
-	const loHz, hiHz = 80.0, 8000.0
-	nyquist := float64(sampleRate) / 2
-	if hiHz > nyquist {
-		nyquist = hiHz
+	const loHz, defHiHz = 80.0, 8000.0
+	// Limita o topo da faixa ao Nyquist: em taxas abaixo da canonica (16 kHz),
+	// 8 kHz ficaria acima de sampleRate/2 e as ultimas bandas colapsariam.
+	hiHz := defHiHz
+	if nyquist := float64(sampleRate) / 2; hiHz > nyquist {
+		hiHz = nyquist
 	}
 	binHz := float64(sampleRate) / float64(size)
 	edges := make([]int, bands+1)
