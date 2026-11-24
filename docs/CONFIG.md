@@ -77,6 +77,26 @@ e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
 | `requestTimeoutMs` | int | `120000` | teto de uma transcrição |
 | `maxRestarts` | int | `3` | limite do watchdog antes de desistir e avisar |
 | `initialPromptBudget` | int | `700` | caracteres do dicionário no `initial_prompt`; o whisper.cpp corta em ~224 tokens |
+| `extraArgs` | []string | `[]` | argumentos extras passados ao `whisper-server` **depois** dos que o supervisor monta |
+
+#### Sobre `extraArgs`
+
+O supervisor passa apenas as flags estáveis há várias versões do `whisper.cpp`
+(`--model`, `--host`, `--port`, `--threads`, `--language`, `--beam-size` e
+`--no-gpu` quando `gpu` é `off`). O conjunto completo de flags do binário varia
+entre releases, e **não foi verificado contra o binário distribuído** — por
+isso existe esta saída: uma flag nova, renomeada ou específica de release entra
+aqui, sem precisar de um build novo do Lunna.
+
+```json
+{ "whisper": { "extraArgs": ["--print-progress", "false"] } }
+```
+
+Um elemento por token: `["--threads", "4"]`, não `["--threads 4"]`. A validação
+recusa argumento vazio ou só espaços, que é quase sempre erro de digitação.
+Nada mais é validado: é uma escotilha deliberada, e um argumento inválido
+aparece como falha de boot com a mensagem do próprio `whisper-server` no
+diagnóstico. Ver [`RISCOS.md`, R-11](RISCOS.md#r-11--mudança-no-whisper-server-contrato-e-linha-de-comando).
 
 ### `output`
 

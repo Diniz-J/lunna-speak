@@ -126,12 +126,34 @@ com IDE e navegador abertos, o sistema começa a paginar e a latência explode.
 **Mitigação:** `small` como padrão; `MinRAMBytes` no catálogo para avisar antes
 de baixar; o benchmark mede o custo real.
 
-### R-11 — Mudança no `whisper-server`
+### R-11 — Mudança no `whisper-server` (contrato **e** linha de comando)
 
-O projeto é ativo e os nomes dos campos do `/inference` podem mudar entre
-releases. **Mitigação:** versão fixada em `fetch-whisper-server.ps1`, `/health`
-checado no boot, e `parseResponse` isolado e testado contra JSON fixo — uma
-mudança de contrato quebra um teste, não a transcrição do usuário.
+O projeto é ativo, e duas superfícies externas podem mudar entre releases: os
+nomes dos campos do `/inference` e **o conjunto de flags da linha de comando**.
+
+A segunda é a que mais dói, porque falha no boot: uma flag renomeada faz o
+processo sair com erro de uso, e o usuário vê "o motor não subiu". Ela também é
+a que **não foi possível verificar** ao escrever o supervisor — não há
+`whisper-server.exe` neste ambiente, e inventar flags a partir de memória é
+pior que assumir o risco em aberto. Por isso `buildArgs` passa apenas as flags
+estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
+`--threads`, `--language`, `--beam-size`, `--no-gpu`), e nada além disso.
+
+**Mitigação:**
+
+- **`whisper.extra_args` na config** é a saída sem recompilar: qualquer flag
+  nova, renomeada ou específica de release entra por ali, e o usuário (ou o
+  próximo release do Lunna) não precisa de um build novo para contornar.
+- Versão fixada em `fetch-whisper-server.ps1` — a atualização é uma decisão,
+  não um acidente.
+- `/health` checado no boot, e o `stderr` do processo guardado num *ring
+  buffer* que vai para o `Hint` do erro: se a flag foi rejeitada, a mensagem do
+  próprio binário aparece no diagnóstico em vez de "falhou".
+- `parseResponse` isolado e testado contra JSON fixo — uma mudança de contrato
+  no `/inference` quebra um teste, não a transcrição do usuário.
+- **Primeira tarefa ao integrar o binário real:** rodar
+  `whisper-server --help` e conferir essas sete flags, uma por uma, antes de
+  medir qualquer latência.
 
 ## Riscos baixos
 

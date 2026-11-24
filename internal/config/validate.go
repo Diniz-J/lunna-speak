@@ -121,6 +121,11 @@ func (c Config) Validate() error {
 	if c.Whisper.Temperature < 0 || c.Whisper.Temperature > 1 {
 		add("whisper.temperature", "esperado 0..1")
 	}
+	for i, a := range c.Whisper.ExtraArgs {
+		if strings.TrimSpace(a) == "" {
+			add(fmt.Sprintf("whisper.extraArgs[%d]", i), "argumento vazio: provavelmente erro de digitacao na config")
+		}
+	}
 	if c.Whisper.BeamSize < 0 || c.Whisper.BeamSize > 16 {
 		add("whisper.beamSize", "esperado 0..16 (0 = greedy)")
 	}

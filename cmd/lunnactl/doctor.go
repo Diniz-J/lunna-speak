@@ -10,6 +10,7 @@ import (
 
 	"github.com/Diniz-J/lunna-speak/internal/adapters/models"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/storage/sqlite"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/whisper"
 	"github.com/Diniz-J/lunna-speak/internal/config"
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/platform/sqlitedriver"
@@ -103,13 +104,62 @@ func runDoctor(ctx context.Context, args []string) error {
 		line("whisper-server", "OK", cfg.Whisper.BinaryPath)
 	}
 
-	// TODO(impl): microfone (wasapi.Devices) e saude do motor (Supervisor.Start
-	// + Health). Dependem dos adaptadores de plataforma; enquanto nao existem,
-	// o doctor reporta explicitamente que nao verificou, em vez de dar OK falso.
+	// TODO(impl): microfone (wasapi.Devices). Depende do adaptador com cgo;
+	// enquanto nao existe, o doctor diz que nao verificou em vez de dar OK falso.
 	line("microfone", "PENDENTE", "requer o adaptador de captura (-tags malgo)")
-	line("motor de transcricao", "PENDENTE", "requer o supervisor do whisper-server")
+
+	// O motor e testado de verdade: sobe o processo filho, espera o /health e
+	// derruba. E a unica forma honesta de responder "o whisper-server funciona
+	// nesta maquina?", e o erro que aparece aqui e o mesmo que o app veria.
+	checkEngine(ctx, cfg, dataDir, line)
 
 	return nil
+}
+
+func checkEngine(ctx context.Context, cfg config.Config, dataDir string, line func(nome, veredito, detalhe string)) {
+	if cfg.Whisper.BinaryPath == "" {
+		line("motor de transcricao", "PENDENTE", "sem o caminho do whisper-server nao da para testar")
+		return
+	}
+	mgr := models.NewManager(config.ModelsDir(cfg, dataDir), false)
+	der := cfg.Derive()
+
+	sup := whisper.NewSupervisor(whisper.SupervisorOptions{
+		BinaryPath:       cfg.Whisper.BinaryPath,
+		ModelPath:        mgr.Path(domain.ModelID(cfg.Model.Active)),
+		ModelID:          domain.ModelID(cfg.Model.Active),
+		ResolveModelPath: mgr.Path,
+		Host:             cfg.Whisper.Host,
+		Port:             cfg.Whisper.Port,
+		Threads:          cfg.Whisper.Threads,
+		BeamSize:         cfg.Whisper.BeamSize,
+		GPU:              cfg.Whisper.GPU,
+		Language:         cfg.Model.Language,
+		StartupTimeout:   der.StartupTimeout,
+		// Sem reinicio automatico no diagnostico: se morreu, queremos ver o
+		// motivo, nao um processo que reaparece e esconde a falha.
+		MaxRestarts: 0,
+		Health: func(ctx context.Context, endpoint string) error {
+			return whisper.NewClient(whisper.Options{Endpoint: endpoint, Timeout: 2 * time.Second}).Health(ctx)
+		},
+	})
+
+	ectx, cancel := context.WithTimeout(ctx, der.StartupTimeout+5*time.Second)
+	defer cancel()
+
+	if err := sup.Start(ectx); err != nil {
+		detalhe := domain.Hint(err)
+		if detalhe == "" {
+			detalhe = err.Error()
+		}
+		line("motor de transcricao", "ERRO", detalhe)
+		return
+	}
+	st := sup.Status()
+	line("motor de transcricao", "OK", fmt.Sprintf("subiu em %s (pid %d), /health respondeu", st.Endpoint, st.PID))
+
+	// O Stop usa um contexto proprio: o do diagnostico pode ja ter estourado.
+	_ = sup.Stop(context.Background())
 }
 
 func vereditoDe(err error) string {
