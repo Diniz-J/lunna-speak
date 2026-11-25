@@ -189,7 +189,10 @@ Escritos a mão, não gerados — eles documentam o contrato de forma executáve
 - `go vet` e `staticcheck` cruzados para `windows/amd64` com `CGO_ENABLED=0`.
 - `go mod tidy` sem diff.
 - `go test -race ./...` no Windows: o pipeline tem cinco goroutines
-  interagindo, e é exatamente a classe de bug mais provável aqui.
+  interagindo, e é exatamente a classe de bug mais provável aqui. **E ele faz
+  mais que detectar corrida:** `-race` liga o `checkptr`, que valida as regras
+  de `unsafe.Pointer` em tempo de execução. Num projeto que fala com o Win32
+  por `syscall`, esse é o segundo motivo — e já pagou: ver abaixo.
 
 #### O ponto cego das build tags, e como ele é fechado
 
@@ -214,6 +217,39 @@ GOOS=windows CGO_ENABLED=0 staticcheck ./...
 
 O binário é instalado **sem** `GOOS` e só então executado com `GOOS=windows`:
 instalar com `GOOS=windows` geraria um `.exe` que o Linux não executa.
+
+#### `-race` no Windows é também o portão do `checkptr`
+
+Um caso real deste repositório, que vale guardar porque a lição não é óbvia.
+
+A leitura do nível de integridade do processo em foco usava
+`sid.SubAuthorityCount()` e `sid.SubAuthority(n)`, do `x/sys/windows` — o
+caminho óbvio. Esses métodos chamam a API do Windows e convertem o `uintptr`
+devolvido de volta em ponteiro. Como o SID vive **dentro** de um buffer
+alocado pelo Go (é onde `GetTokenInformation` escreve), essa conversão viola as
+regras de `unsafe.Pointer`.
+
+O que aconteceu no CI:
+
+| Passo | Resultado |
+|---|---|
+| `go test ./...` no Windows | **passou** |
+| `go test ./... -v` nos pacotes Win32 | **passou**, todos os 13 |
+| `go test -race ./...` | `fatal error: checkptr: pointer arithmetic result points to invalid allocation` |
+
+Em build normal a conversão passa calada, porque o ponteiro é de fato válido —
+é o tipo de código que funciona até um dia não funcionar. A correção foi ler os
+bytes do SID direto (layout fixo e documentado), sem chamar os acessores.
+
+Duas conclusões para quem mexer aqui:
+
+1. **Um teste Win32 que passa sem `-race` não está verificado.** O passo com
+   `-race` é parte do contrato, não um extra.
+2. **A direção da conversão é o que importa.** `ponteiro → uintptr` é sempre
+   permitido e é o que se usa para passar argumentos a `syscall`. O caminho
+   proibido é `uintptr de syscall → ponteiro`, e ele aparece disfarçado dentro
+   de bibliotecas. O mesmo motivo já havia ditado o uso de `RtlMoveMemory` em
+   vez de `unsafe.Slice` na cópia do clipboard (ver `globalBytes`).
 
 #### O ponto cego que o `GOOS=windows` **não** fecha
 

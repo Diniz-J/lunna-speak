@@ -4,6 +4,7 @@ package win32
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -364,16 +365,58 @@ func nivelDeIntegridadeDoProcesso(h windows.Handle) (uint32, error) {
 		return 0, err
 	}
 
+	if uintptr(tamanho) < unsafe.Sizeof(windows.Tokenmandatorylabel{}) {
+		return 0, fmt.Errorf("TOKEN_MANDATORY_LABEL menor que a estrutura (%d bytes)", tamanho)
+	}
 	label := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buf[0]))
 	sid := label.Label.Sid
 	if sid == nil {
 		return 0, fmt.Errorf("label de integridade sem SID")
 	}
-	n := sid.SubAuthorityCount()
+
+	// O SID fica DENTRO de buf: GetTokenInformation escreve a estrutura e o
+	// SID no mesmo bloco que passamos. Entao o que se faz aqui e descobrir o
+	// deslocamento dele e ler os bytes.
+	//
+	// Por que nao sid.SubAuthorityCount()/SubAuthority(), que seria o obvio:
+	// esses metodos do x/sys chamam a API do Windows e convertem o uintptr
+	// devolvido de volta em ponteiro. Esse ponteiro cai dentro de memoria
+	// alocada pelo Go, e a conversao viola as regras de unsafe.Pointer. Em
+	// build normal passa calado; com checkptr ligado (que e o que `go test
+	// -race` faz) o processo ABORTA com "pointer arithmetic result points to
+	// invalid allocation". Foi assim que este bug apareceu no CI.
+	//
+	// Ler os bytes e, alem de correto, mais simples: o layout do SID e fixo e
+	// documentado.
+	//
+	//	byte 0      Revision
+	//	byte 1      SubAuthorityCount
+	//	bytes 2-7   IdentifierAuthority
+	//	bytes 8+    SubAuthority[], uint32 little-endian cada
+	//
+	// Converter ponteiro em uintptr e sempre permitido; o caminho proibido e
+	// o inverso, e ele nao acontece aqui -- so indexacao de slice, com limites
+	// conferidos.
+	inicio := uintptr(unsafe.Pointer(sid)) - uintptr(unsafe.Pointer(&buf[0]))
+	if inicio >= uintptr(len(buf)) {
+		return 0, fmt.Errorf("o SID aponta para fora do buffer do token")
+	}
+	sidBytes := buf[inicio:]
+
+	const cabecalhoSID = 8 // revisao + contagem + 6 de IdentifierAuthority
+	if len(sidBytes) < cabecalhoSID {
+		return 0, fmt.Errorf("SID truncado (%d bytes)", len(sidBytes))
+	}
+	n := int(sidBytes[1])
 	if n == 0 {
 		return 0, fmt.Errorf("SID de integridade sem subautoridade")
 	}
-	return sid.SubAuthority(uint32(n) - 1), nil
+	fim := cabecalhoSID + 4*n
+	if len(sidBytes) < fim {
+		return 0, fmt.Errorf("SID declara %d subautoridades mas tem %d bytes", n, len(sidBytes))
+	}
+	// A ULTIMA subautoridade e o RID de integridade.
+	return binary.LittleEndian.Uint32(sidBytes[fim-4 : fim]), nil
 }
 
 // Snapshot implementa ports.Clipboard.
