@@ -159,7 +159,7 @@ Chromium real, o build cruzado da janela, e `go mod tidy`.
 
 | Item | Situação |
 |---|---|
-| `SHA256` do catálogo de modelos | vazio; `Ensure` **recusa** baixar sem ele. Preenchido por `scripts/update-model-hashes.ps1` na release |
+| Cruzar o hash do `ggml-large-v3-turbo` | está preenchido com o digest que o Hugging Face publica, mas ninguém baixou o arquivo para conferir por um segundo caminho — ver `catalog.go` |
 | Filtro de alucinação | **implementado** (`post.dropHallucinations`, ligado por padrão): descarta frases com `no_speech_prob` acima do limiar — os créditos de legenda que o whisper inventa sobre silêncio |
 | Detecção de silêncio (VAD) | implementada e desligada por padrão (`audio.vad.enabled`): no push-to-talk o ditado funciona sem ela, e um recorte mal calibrado custa a primeira sílaba |
 | Limpeza por LLM local | contrato pronto, corpo pendente. Desligada por padrão |

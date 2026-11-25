@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Diniz-J/lunna-speak/internal/adapters/models"
 	"github.com/Diniz-J/lunna-speak/internal/domain"
@@ -35,12 +36,46 @@ func TestEnsureRecusaModeloForaDoCatalogo(t *testing.T) {
 }
 
 func TestEnsureRecusaSemHashNoCatalogo(t *testing.T) {
-	// Os hashes do catalogo ainda estao pendentes (ver catalog.go): o
-	// comportamento esperado e recusar em vez de baixar sem verificacao.
+	// INJETA um catalogo sem hash, em vez de depender do catalogo real estar
+	// incompleto.
+	//
+	// A primeira versao deste teste nao injetava nada: ela afirmava o ESTADO
+	// temporario do catalogo de producao ("os hashes ainda estao pendentes").
+	// No dia em que os hashes foram preenchidos, o teste passou a tentar um
+	// download de verdade -- seis segundos de rede num teste unitario -- e
+	// reprovou. Um teste que afirma uma pendencia morre junto com ela.
 	m := models.NewManager(t.TempDir(), true)
+	models.SetCatalogForTest(m, []domain.ModelInfo{{
+		ID:        domain.ModelSmall,
+		URL:       "http://127.0.0.1:1/nunca-alcancado",
+		SHA256:    "", // o ponto do teste
+		SizeBytes: 10,
+	}})
+
 	_, err := m.Ensure(context.Background(), domain.ModelSmall, nil)
 	if !errors.Is(err, domain.ErrModelUnknown) {
 		t.Fatalf("quer ErrModelUnknown enquanto o hash estiver vazio, got %v", err)
+	}
+}
+
+// E o contrario: com hash preenchido ele NAO recusa de saida -- vai tentar
+// baixar. Sem este par, trocar a condicao para "sempre recusa" passaria.
+func TestEnsureComHashTentaBaixar(t *testing.T) {
+	m := models.NewManager(t.TempDir(), true)
+	models.SetCatalogForTest(m, []domain.ModelInfo{{
+		ID:        domain.ModelSmall,
+		URL:       "http://127.0.0.1:1/recusa-conexao",
+		SHA256:    "0000000000000000000000000000000000000000000000000000000000000000",
+		SizeBytes: 10,
+	}})
+	defer models.ShortenBackoffForTest(time.Millisecond)()
+
+	_, err := m.Ensure(context.Background(), domain.ModelSmall, nil)
+	if err == nil {
+		t.Fatal("esperava falha de rede, nao sucesso")
+	}
+	if errors.Is(err, domain.ErrModelUnknown) {
+		t.Fatalf("com hash preenchido nao deveria recusar por falta de hash: %v", err)
 	}
 }
 
