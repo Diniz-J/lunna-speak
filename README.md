@@ -160,7 +160,7 @@ Chromium real, o build cruzado da janela, e `go mod tidy`.
 | Item | Situação |
 |---|---|
 | `SHA256` do catálogo de modelos | vazio; `Ensure` **recusa** baixar sem ele. Preenchido por `scripts/update-model-hashes.ps1` na release |
-| Detecção de silêncio (VAD) | contrato pronto, corpo pendente. Desligada por padrão |
+| Detecção de silêncio (VAD) | implementada e desligada por padrão (`audio.vad.enabled`): no push-to-talk o ditado funciona sem ela, e um recorte mal calibrado custa a primeira sílaba |
 | Limpeza por LLM local | contrato pronto, corpo pendente. Desligada por padrão |
 | `lunnactl doctor`: teste de microfone | depende do adaptador com cgo |
 | `lunnactl bench` | desenho registrado, não implementado |
