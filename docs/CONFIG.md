@@ -176,8 +176,6 @@ faltava era a honestidade sobre o estado.
 | Campo | Situação |
 |---|---|
 | `hotkeys.minHoldMs` | o descarte de toque acidental hoje é feito pelo piso de duração do áudio (`audio.minSegmentMs`), que mede a **fala**; este campo mede o **tempo de tecla pressionada** e ninguém o lê |
-| `whisper.dropHallucinations` | o filtro de alucinações não existe; o texto do motor é usado como veio |
-| `whisper.noSpeechThreshold` | não é enviado ao `whisper-server` |
 | `history.storeAudio` | o áudio **nunca** é gravado em disco, ligado ou não. O efeito prático casa com o padrão (`false`), então ligá-lo não cria risco — apenas não faz nada |
 | `paths.dataDir`, `paths.databaseUrl` | os caminhos vêm de `%APPDATA%` e das flags, não destes campos |
 
@@ -186,9 +184,10 @@ Não estão nesta lista, e foram verificados: todos os `*Ms`/`*Seconds` e
 pelo nome do campo no código não os encontra, e foi assim que duas varreduras
 anteriores os acusaram de mortos por engano.
 
-Saíram desta lista: `history.retentionDays` (`internal/app/retention.go`) e
-`ui.theme` / `ui.overlay.showWaveform` / `ui.overlay.showText`, aplicados nas
-duas janelas.
+Saíram desta lista: `history.retentionDays` (`internal/app/retention.go`),
+`ui.theme` / `ui.overlay.showWaveform` / `ui.overlay.showText` (aplicados nas
+duas janelas) e `post.dropHallucinations` / `post.noSpeechThreshold`
+(`internal/adapters/postproc/hallucination`).
 
 ## Variáveis de ambiente
 
