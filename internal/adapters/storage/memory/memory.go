@@ -226,16 +226,16 @@ func noCaseKey(s string) string {
 }
 
 // Replacements implementa ports.DictionaryRepository.
-func (d *Dictionary) Replacements(context.Context) (map[string]string, error) {
+func (d *Dictionary) Replacements(context.Context) (map[string]domain.Replacement, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	out := map[string]string{}
+	out := map[string]domain.Replacement{}
 	for _, t := range d.terms {
 		if !t.Enabled {
 			continue
 		}
 		for _, v := range t.Variants {
-			out[strings.ToLower(v)] = t.Term
+			out[strings.ToLower(v)] = domain.Replacement{TermID: t.ID, Term: t.Term}
 		}
 	}
 	return out, nil

@@ -4,9 +4,13 @@ Ditado por voz offline em português do Brasil para Windows 10/11: você segura 
 atalho global, fala, solta — e o texto é colado onde o cursor estiver. Terminal,
 IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 
-> **Status:** arquitetura definida e esqueleto compilável. Os adaptadores de
-> plataforma (captura de áudio, Win32, supervisor do whisper-server) estão com o
-> contrato pronto e o corpo pendente — veja [o que já funciona](#o-que-já-funciona).
+> **Status:** funcional de ponta a ponta, **ainda não validado em uso real**.
+> Todos os adaptadores de plataforma estão implementados e o CI roda build, vet,
+> lint e testes no Windows, no Linux, com cgo e num Chromium. O que falta é
+> medição no mundo real — latência, qualidade em pt-BR técnico e o
+> comportamento do pop-up sobre aplicativos de verdade. Veja
+> [o que já funciona](#o-que-já-funciona) e
+> [o que falta](#o-que-falta).
 
 <p align="center">
   <img src="docs/telas/01-inicio.png" alt="Janela principal do lunna-speak" width="820">
@@ -110,7 +114,7 @@ lunnactl model list
 
 ## O que já funciona
 
-Implementado e coberto por testes que rodam em qualquer plataforma:
+**Núcleo**, testado em qualquer plataforma:
 
 - máquina de estados da sessão, com tabela de transições explícita;
 - orquestração do ciclo completo (captura → transcrição → pós-processamento →
@@ -123,12 +127,44 @@ Implementado e coberto por testes que rodam em qualquer plataforma:
   por `LUNNA_*`;
 - SQLite: migrations transacionais e idempotentes, repositórios de histórico e
   dicionário com SQL parametrizado;
-- gerenciador de modelos: catálogo auditável e verificação de SHA-256;
-- parser dos atalhos, encoder WAV, downmix e reamostragem — tudo puro e testado.
+- dicionário de termos técnicos em duas camadas: viés na decodificação
+  (`initial_prompt`) e substituição textual determinística depois.
 
-Pendente (contrato e TODO no lugar): corpo dos adaptadores Win32, captura via
-malgo, supervisor do `whisper-server`, cliente HTTP de inferência, ponte do
-Wails e as duas janelas.
+**Adaptadores de plataforma**, todos implementados:
+
+- atalho global push-to-talk (`RegisterHotKey` + `GetAsyncKeyState` para o
+  release), com a fila de mensagens no thread que a criou;
+- captura de áudio via malgo/miniaudio, negociando formato nativo do
+  dispositivo e reamostrando para 16 kHz mono;
+- colagem por clipboard + `SendInput(Ctrl+V)`, com restauração do conteúdo
+  anterior e verificação do nível de integridade do processo em foco;
+- supervisor do `whisper-server` como processo filho, com espera por saúde,
+  reinício limitado e morte garantida do filho;
+- cliente HTTP de transcrição, com o mapa de erros do motor traduzido;
+- gerenciador de modelos: catálogo auditável, download retomável e verificação
+  de SHA-256.
+
+**Interface**, duas janelas:
+
+- janela principal (Wails) com início, histórico, dicionário, modelos,
+  configurações e diagnóstico;
+- pop-up do atalho em janela Win32 própria, que aparece sobre qualquer
+  aplicativo **sem roubar o foco** — medido, não suposto (R-01).
+
+**CI**: seis jobs — build/vet/lint/testes no Windows, o mesmo no Linux com
+`GOOS=windows`, áudio com cgo no backend nulo do miniaudio, a interface num
+Chromium real, o build cruzado da janela, e `go mod tidy`.
+
+## O que falta
+
+| Item | Situação |
+|---|---|
+| `SHA256` do catálogo de modelos | vazio; `Ensure` **recusa** baixar sem ele. Preenchido por `scripts/update-model-hashes.ps1` na release |
+| Detecção de silêncio (VAD) | contrato pronto, corpo pendente. Desligada por padrão |
+| Limpeza por LLM local | contrato pronto, corpo pendente. Desligada por padrão |
+| `lunnactl doctor`: teste de microfone | depende do adaptador com cgo |
+| `lunnactl bench` | desenho registrado, não implementado |
+| Validação em uso real | latência, qualidade em pt-BR técnico, DPI misto, e o estágio 3 do R-01 |
 
 ## Privacidade
 

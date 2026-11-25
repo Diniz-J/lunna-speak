@@ -230,8 +230,11 @@ func TestDicionarioBumpUsageEReplacements(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r["terra form"] != "Terraform" {
+	if r["terra form"].Term != "Terraform" {
 		t.Fatalf("replacements = %v", r)
+	}
+	if r["terra form"].TermID != tm.ID {
+		t.Fatalf("o id do termo deveria vir junto: %v", r)
 	}
 
 	if err := dict.BumpUsage(ctx, []int64{tm.ID, tm.ID}); err != nil {

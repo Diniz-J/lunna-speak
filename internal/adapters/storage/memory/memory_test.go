@@ -58,8 +58,13 @@ func TestReplacementsNormalizaMinusculas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r["cube cuttle"] != "kubectl" {
+	if r["cube cuttle"].Term != "kubectl" {
 		t.Errorf("replacements = %v", r)
+	}
+	// O id vem junto: sem ele, quem aplica a substituicao precisaria de uma
+	// segunda consulta so para alimentar o BumpUsage.
+	if r["cube cuttle"].TermID == 0 {
+		t.Errorf("a substituicao deveria carregar o id do termo: %v", r)
 	}
 }
 

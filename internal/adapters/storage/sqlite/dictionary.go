@@ -102,7 +102,7 @@ func (r *DictionaryRepo) PromptFor(ctx context.Context, budget int) (string, err
 }
 
 // Replacements implementa ports.DictionaryRepository.
-func (r *DictionaryRepo) Replacements(ctx context.Context) (map[string]string, error) {
+func (r *DictionaryRepo) Replacements(ctx context.Context) (map[string]domain.Replacement, error) {
 	rows, err := r.db.QueryContext(ctx, selectTerms+` WHERE enabled = 1`)
 	if err != nil {
 		return nil, domain.Wrap("sqlite.Replacements", "nao foi possivel ler o dicionario", err)
@@ -112,10 +112,10 @@ func (r *DictionaryRepo) Replacements(ctx context.Context) (map[string]string, e
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]string, len(terms)*2)
+	out := make(map[string]domain.Replacement, len(terms)*2)
 	for _, t := range terms {
 		for _, v := range t.Variants {
-			out[strings.ToLower(v)] = t.Term
+			out[strings.ToLower(v)] = domain.Replacement{TermID: t.ID, Term: t.Term}
 		}
 	}
 	return out, nil

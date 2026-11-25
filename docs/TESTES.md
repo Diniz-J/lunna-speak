@@ -27,10 +27,47 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `app` (`Service`) | `GetConfig`/`SetConfig` com patch parcial, `TestHotkey`, `SelectModel` | é a superfície que a UI inteira consome |
 | `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash, e o **download com retomada** contra `httptest` | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
-| `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa | se a ordem inverter, `cube` come o início de `cube cuttle` |
+| `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa, **a substituição em si**, quais termos foram contados, ocorrências vizinhas e o teto contra laço infinito | se a ordem inverter, `cube` come o início de `cube cuttle`. E ver abaixo o teste que importa mais |
 | `postproc/llm` | `AcceptableRewrite` | guarda-corpo contra alucinação do LLM |
 | `vad/energy` | detecção, histerese, reset | — |
 | `observability` | percentis, janela deslizante | o benchmark depende desses números |
+
+#### O dicionário: a falha de contabilidade não pode custar a correção
+
+> `o contador de uso falhar não perde a substituição`
+
+O orquestrador **descarta** o texto devolvido quando o pós-processador erra
+(`app/cycle.go`: o `continue` mantém o texto anterior). O processador de
+dicionário também incrementa um contador de uso, que alimenta a prioridade do
+`initial_prompt`. Se esse `UPDATE` falhasse e o erro subisse, o usuário
+receberia `cube cuttle` no editor por causa de um problema de contabilidade.
+
+O incremento é best-effort e a falha fica registrada no processador sem virar
+erro de `Process`. Os três caminhos — substituição, contagem e falha do
+contador — têm teste, e os testes foram **verificados por mutação**: devolver o
+erro do contador, limitar a uma passada e contar todos os termos em vez dos
+usados fazem cada um deles reprovar.
+
+Duas armadilhas que viraram teste:
+
+- **ocorrências vizinhas.** A fronteira de palavra consome o separador, então
+  `cube cuttle cube cuttle` compartilha o espaço do meio e a segunda ocorrência
+  não casaria numa passada só;
+- **laço infinito.** Um termo cuja grafia correta contém a própria variante
+  (`go` → `go lang`) faria a repetição girar para sempre. Há um teto de
+  passadas, e o teste roda com `time.After` para falhar em vez de travar a
+  suíte.
+
+#### A invalidação do cache, do lado do serviço
+
+> `salvar termo invalida o cache do dicionário`
+
+O processador cacheia os termos por 30 s para não consultar o banco a cada
+ditado — o caminho quente. O código dizia em comentário que "a UI invalida o
+cache ao salvar um termo", e **ninguém invalidava**: um termo recém-cadastrado
+só passaria a valer depois do TTL, e o usuário veria a própria correção ser
+ignorada no ditado seguinte. `Service.UpsertTerm` e `DeleteTerm` agora avisam,
+e há teste para os dois.
 
 ### Testes de integração do ciclo completo, com fakes
 

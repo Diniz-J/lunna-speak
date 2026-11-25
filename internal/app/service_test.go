@@ -180,7 +180,13 @@ type cenario struct {
 	modelos *modelosFalsos
 	bus     *barramentoFalso
 	atalhos *hotkeyfake.Listener
+	cache   *cacheFalso
 }
+
+// cacheFalso conta quantas vezes o servico avisou que o dicionario mudou.
+type cacheFalso struct{ invalidacoes int }
+
+func (c *cacheFalso) Invalidate() { c.invalidacoes++ }
 
 func montarServico(t *testing.T) *cenario {
 	t.Helper()
@@ -196,21 +202,57 @@ func montarServico(t *testing.T) *cenario {
 		modelos: novosModelosFalsos("ggml-small", "ggml-large-v3-turbo"),
 		bus:     &barramentoFalso{},
 		atalhos: hotkeyfake.New(),
+		cache:   &cacheFalso{},
 	}
 	c.svc = app.NewService(app.ServiceDeps{
-		Store:        store,
-		Models:       c.modelos,
-		Engine:       c.motor,
-		History:      memory.NewHistory(),
-		Dictionary:   memory.NewDictionary(),
-		Events:       c.bus,
-		Hotkeys:      c.atalhos,
-		Version:      "1.2.3",
-		Commit:       "abc1234",
-		DataDir:      dir,
-		DatabasePath: filepath.Join(dir, "lunna.db"),
+		Store:              store,
+		Models:             c.modelos,
+		Engine:             c.motor,
+		History:            memory.NewHistory(),
+		Dictionary:         memory.NewDictionary(),
+		Events:             c.bus,
+		Hotkeys:            c.atalhos,
+		Version:            "1.2.3",
+		Commit:             "abc1234",
+		DataDir:            dir,
+		DatabasePath:       filepath.Join(dir, "lunna.db"),
+		CachesDeDicionario: []app.CacheDeDicionario{c.cache},
 	})
 	return c
+}
+
+// O processador de dicionario cacheia os termos por um TTL para nao consultar
+// o banco a cada ditado. Sem invalidacao, um termo recem-cadastrado so
+// passaria a valer depois do TTL -- o usuario veria a propria correcao ser
+// ignorada no ditado seguinte, que e o jeito mais rapido de concluir que a
+// funcao nao funciona.
+func TestSalvarTermoInvalidaOCacheDoDicionario(t *testing.T) {
+	c := montarServico(t)
+	if _, err := c.svc.UpsertTerm(uibridge.TermDTO{
+		Term: "kubectl", Variants: []string{"cube cuttle"}, Weight: 1, Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertTerm: %v", err)
+	}
+	if c.cache.invalidacoes != 1 {
+		t.Errorf("salvar deveria invalidar o cache uma vez, invalidou %d", c.cache.invalidacoes)
+	}
+}
+
+func TestExcluirTermoInvalidaOCacheDoDicionario(t *testing.T) {
+	c := montarServico(t)
+	salvo, err := c.svc.UpsertTerm(uibridge.TermDTO{
+		Term: "kubectl", Variants: []string{"cube cuttle"}, Weight: 1, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertTerm: %v", err)
+	}
+	antes := c.cache.invalidacoes
+	if err := c.svc.DeleteTerm(salvo.ID); err != nil {
+		t.Fatalf("DeleteTerm: %v", err)
+	}
+	if c.cache.invalidacoes != antes+1 {
+		t.Errorf("excluir deveria invalidar o cache, invalidacoes = %d", c.cache.invalidacoes)
+	}
 }
 
 // --- GetConfig ---
