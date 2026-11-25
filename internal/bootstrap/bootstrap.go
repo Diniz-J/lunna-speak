@@ -169,8 +169,13 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	a.Hotkeys = hotkeys
 
 	post := []ports.TextPostProcessor{}
+	// caches: quem guarda o dicionario em memoria precisa saber quando a UI
+	// salva um termo, senao a correcao so passa a valer depois do TTL.
+	var caches []app.CacheDeDicionario
 	if cfg.Post.DictionaryEnabled {
-		post = append(post, dictproc.New(dict, 30*time.Second))
+		dp := dictproc.New(dict, 30*time.Second)
+		post = append(post, dp)
+		caches = append(caches, dp)
 	}
 	if cfg.Post.LLM.Enabled {
 		post = append(post, llmproc.New(llmproc.Options{
@@ -209,7 +214,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Orchestrator: orq, Store: store, Models: modelMgr, Engine: engine,
 		Devices: devices, History: history, Dictionary: dict, Injector: injector,
 		Events: a.Bus, Hotkeys: hotkeys, Version: o.Version, Commit: o.Commit,
-		DataDir: dataDir, DatabasePath: dbPath,
+		DataDir: dataDir, DatabasePath: dbPath, CachesDeDicionario: caches,
 	})
 	a.DataDir = dataDir
 

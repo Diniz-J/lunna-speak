@@ -33,6 +33,10 @@ type Service struct {
 	// o teste responde ErrNotImplemented em vez de mentir que nao ha conflito.
 	hotkeys ports.HotkeyListener
 
+	// caches sao os pos-processadores que mantem copia do dicionario em
+	// memoria. Ver invalidarCaches.
+	caches []CacheDeDicionario
+
 	version string
 	commit  string
 	// dataDir e dbPath entram no diagnostico.
@@ -41,6 +45,34 @@ type Service struct {
 }
 
 var _ uibridge.API = (*Service)(nil)
+
+// CacheDeDicionario e um pos-processador que guarda o dicionario em memoria.
+//
+// POR QUE ISTO EXISTE. O processador de dicionario cacheia os termos por um
+// TTL para nao consultar o banco a cada ditado -- o caminho quente. Sem
+// invalidacao, um termo recem-cadastrado so passaria a valer depois do TTL, e
+// o usuario veria a propria correcao ser ignorada no ditado seguinte: o jeito
+// mais rapido de concluir que a funcao nao funciona.
+//
+// E uma interface de UM metodo, declarada aqui por quem CONSOME: o app nao
+// precisa conhecer o pacote do pos-processador, e qualquer outro cache futuro
+// entra na lista sem mexer nesta camada.
+type CacheDeDicionario interface {
+	Invalidate()
+}
+
+// invalidarCaches avisa os pos-processadores que o dicionario mudou.
+//
+// Chamada em TODA escrita no dicionario, inclusive na que falha parcialmente:
+// invalidar a toa custa uma consulta, e nao invalidar custa correcoes
+// silenciosamente ignoradas.
+func (s *Service) invalidarCaches() {
+	for _, c := range s.caches {
+		if c != nil {
+			c.Invalidate()
+		}
+	}
+}
 
 // ServiceDeps sao as dependencias do Service.
 type ServiceDeps struct {
@@ -54,10 +86,13 @@ type ServiceDeps struct {
 	Injector     ports.TextInjector
 	Events       ports.EventSink
 	Hotkeys      ports.HotkeyListener
-	Version      string
-	Commit       string
-	DataDir      string
-	DatabasePath string
+	// CachesDeDicionario recebem aviso a cada escrita no dicionario. Vazio e
+	// valido: o pos-processamento por dicionario pode estar desligado.
+	CachesDeDicionario []CacheDeDicionario
+	Version            string
+	Commit             string
+	DataDir            string
+	DatabasePath       string
 }
 
 // NewService monta o servico.
@@ -66,7 +101,7 @@ func NewService(d ServiceDeps) *Service {
 		orq: d.Orchestrator, store: d.Store, models: d.Models, engine: d.Engine,
 		devices: d.Devices, history: d.History, dict: d.Dictionary, inject: d.Injector,
 		events: d.Events, hotkeys: d.Hotkeys, version: d.Version, commit: d.Commit,
-		dataDir: d.DataDir, dbPath: d.DatabasePath,
+		dataDir: d.DataDir, dbPath: d.DatabasePath, caches: d.CachesDeDicionario,
 	}
 }
 
@@ -481,6 +516,7 @@ func (s *Service) UpsertTerm(t uibridge.TermDTO) (uibridge.TermDTO, error) {
 	if err != nil {
 		return uibridge.TermDTO{}, err
 	}
+	s.invalidarCaches()
 	return uibridge.TermDTO{
 		ID: saved.ID, Term: saved.Term, Variants: saved.Variants,
 		Weight: saved.Weight, Enabled: saved.Enabled,
@@ -491,7 +527,11 @@ func (s *Service) UpsertTerm(t uibridge.TermDTO) (uibridge.TermDTO, error) {
 func (s *Service) DeleteTerm(id int64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return s.dict.Delete(ctx, id)
+	if err := s.dict.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.invalidarCaches()
+	return nil
 }
 
 // Diagnostics implementa uibridge.API: alimenta a aba de suporte.

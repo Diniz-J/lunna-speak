@@ -81,6 +81,20 @@ type HistoryEntry struct {
 	Injected bool
 }
 
+// Replacement e uma substituicao pronta do dicionario: a grafia correta e o
+// termo que a originou.
+//
+// O ID vem junto porque quem aplica a substituicao precisa dizer DEPOIS quais
+// termos foram usados de verdade (DictionaryRepository.BumpUsage), e o
+// contador alimenta a prioridade do initial_prompt. Um mapa so de texto
+// obrigaria uma segunda consulta ao banco para redescobrir ids que a primeira
+// ja tinha em maos.
+type Replacement struct {
+	TermID int64
+	// Term e a grafia correta, que substitui a variante.
+	Term string
+}
+
 // Term e uma entrada do dicionario de termos tecnicos.
 type Term struct {
 	ID int64
