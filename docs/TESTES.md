@@ -24,7 +24,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `hotkey/win32` | `ParseCombo` e `Describe` | o parser é puro: roda em Linux e cobre o que o usuário digita errado |
 | `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo` |
 | `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse`, e o cliente HTTP contra `httptest` | o formato do WAV e o JSON do servidor são contratos externos |
-| `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash | integridade de 500 MB não se confere "no olho" |
+| `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash, e o **download com retomada** contra `httptest` | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
 | `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa | se a ordem inverter, `cube` come o início de `cube cuttle` |
 | `postproc/llm` | `AcceptableRewrite` | guarda-corpo contra alucinação do LLM |
@@ -52,6 +52,34 @@ sem arquivo de banco:
 | `TestModoPromptLigaPeloAppEmFoco` | `WindowsTerminal.exe` em foco ⇒ modo prompt |
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
+
+### Testes do download de modelos, com servidor que mente
+
+`download_test.go` sobe um `httptest.Server` que sabe fazer `Range` — e sabe
+**não** fazer. Os bugs sérios de um downloader com retomada não estão no
+caminho feliz; estão nos servidores que se comportam de forma inesperada, e é
+isso que o servidor de teste reproduz sob demanda (`suportaRange`, `cortarEm`,
+`statusForcado`).
+
+| Teste | O que prova |
+|---|---|
+| `TestEnsureBaixaVerificaERenomeia` | caminho feliz: `.part` → verifica → `rename`, progresso até o fim, fase `Verifying` reportada |
+| `TestEnsureNaoDeixaArquivoFinalComHashErrado` | **a garantia central**: hash divergente nunca produz arquivo com nome final, e o `.part` é descartado |
+| `TestEnsureRetomaDepoisDeQueda` | a segunda tentativa manda `Range` e continua de onde parou, não do zero |
+| `TestEnsureDescartaParcialQuandoServidorIgnoraRange` | servidor que responde `200` a um `Range` faz o `.part` ser truncado — sem isso o arquivo viraria "pedaço antigo + arquivo inteiro" |
+| `TestEnsureRecomecaQuandoRangeEhRecusado` | `416` (o `.part` é maior que o remoto) descarta e recomeça limpo |
+| `TestEnsureNaoInsisteEm404` | erro definitivo falha na primeira, sem gastar backoff |
+| `TestEnsureCancelamentoNaoDeixaArquivoFinal` | cancelar no meio não deixa nome definitivo para trás |
+| `TestEnsureNaoBaixaSeJaEstaCorreto` | arquivo correto presente ⇒ **zero** pedidos ao servidor |
+| `TestEnsureSubstituiArquivoCorrompido` | arquivo com nome certo e conteúdo errado é apagado e rebaixado |
+| `TestEnsureRecusaDownloadConcorrente` | dois `Ensure` do mesmo modelo não escrevem no mesmo `.part` |
+| `TestStatesMostraDownloadEmAndamento` | a tela de configurações vê `downloading` enquanto o download corre |
+
+Duas costuras de teste, ambas em `export_test.go` e sem caminho de produção:
+`SetCatalogForTest` (o catálogo real tem `SHA256` vazio por decisão de
+projeto, então o download só é testável com um modelo de hash conhecido) e
+`ShortenBackoffForTest` (esperar os 6 s reais de backoff triplicava o tempo do
+pacote sem provar nada a mais: 0,28 s contra 6,1 s).
 
 ### Testes do cliente HTTP, contra um servidor de verdade
 
