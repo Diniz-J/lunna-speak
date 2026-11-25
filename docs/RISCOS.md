@@ -50,6 +50,16 @@ erro com explicação ("a janela em foco roda como administrador"). A diferença
 entre "o app está quebrado" e "existe uma limitação do Windows, e aqui está
 qual" é toda na mensagem.
 
+A detecção é uma **comparação**, não um "é administrador?": lê o RID de
+integridade do token do processo em foco e compara com o nosso. Isso importa
+porque o UIPI bloqueia apenas na direção de baixo para cima — se o usuário
+rodar o Lunna elevado, colar em outro processo elevado funciona, e o app não
+deve recusar. Quando o token do alvo nega acesso, a resposta é "elevado": um
+processo de integridade igual ou menor deixaria o token ser aberto, então a
+própria negativa é o sinal. Testado no CI contra o próprio processo, nos dois
+sentidos (`TestNivelDeIntegridadeDoProprioProcesso`,
+`TestNaoSomosElevadosEmRelacaoANosMesmos`).
+
 ### R-03 — Latência acima do tolerável na máquina mediana
 
 **Impacto: alto.** Se o ditado não for mais rápido que digitar, o app não tem

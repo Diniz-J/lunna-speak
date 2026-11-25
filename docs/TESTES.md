@@ -53,6 +53,41 @@ sem arquivo de banco:
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
 
+### Testes dos adaptadores Win32, executados no runner do Windows
+
+Estes são os únicos testes do repositório que **só** rodam num sistema
+operacional específico (`//go:build windows`). Existem porque o job do Windows
+do CI *executa* testes, e uma parte maior do que parece do código Win32 não
+precisa de sessão interativa:
+
+| Teste | O que prova |
+|---|---|
+| `TestSendInputAceitaOLayoutDoINPUT` | o Windows **aceita** o `cbSize` do nosso `INPUT`: a asserção de ABI confirmada em tempo de execução, não só em compilação |
+| `TestScanCodeResolveTeclasReais` | `MapVirtualKeyW` resolve Ctrl e V — sem isso o Ctrl+V sai sem scancode |
+| `TestClipboardRoundTrip` | `SetText` → `Snapshot` devolve o mesmo texto, com acento e emoji |
+| `TestRestoreDeSnapshotVazioLimpaOClipboard` | "estava vazio antes" é um estado a preservar como outro qualquer |
+| `TestFormatosRegistradosResolvem` | `HTML Format` e `Rich Text Format` registram, e `CF_BITMAP` **não** está na allowlist (o handle não é `HGLOBAL`) |
+| `TestNivelDeIntegridadeDoProprioProcesso` | a leitura de integridade funciona — é ela que evita o app "colar e nada acontecer" |
+| `TestNaoSomosElevadosEmRelacaoANosMesmos` | a comparação não dá falso positivo, que recusaria colar em qualquer janela |
+| `TestTypeTextAceitaEmojiSemTocarOClipboard` | o caminho alternativo aceita par surrogate e **não** mexe no clipboard |
+| `TestRegistraEDesregistra`, `TestComboJaTomadoDaConflito`, `TestReRegistrarAMesmaAcaoSubstitui` | `RegisterHotKey` de verdade: registro, `ErrHotkeyConflict` com outro listener disputando, e troca de atalho |
+| `TestRunLiberaOsAtalhosAoSair` | o `defer` de `UnregisterHotKey` roda — provado porque um segundo listener consegue o mesmo combo depois |
+| `TestRegisterNaoTravaSemRun`, `TestRegisterDepoisDoRunEncerrarFalhaNaHora` | nenhum `Register` fica pendurado esperando resposta de um `Run` que não existe |
+| `TestPublicarDescartaEmVezDeTravar` | com o buffer cheio, publicar descarta — travar pararia o bombeamento de mensagens e o Windows marcaria o app como "não respondendo" |
+
+Dois cuidados deliberados nesses testes:
+
+- **Eles devolvem a máquina como estavam.** O teste de clipboard tira um
+  snapshot antes e restaura no fim — o mesmo fluxo da produção. Rodar
+  `go test ./...` numa máquina de trabalho não deixa o clipboard trocado.
+- **Usam `F24`/`F23` como atalho.** Nenhum programa comum registra essas
+  teclas; um teste não deve disputar o atalho de ninguém, nem injetar uma tecla
+  com efeito visível.
+
+Quando o ambiente não suporta a operação (sem janela em foco num runner
+*headless*, clipboard tomado por outro processo), o teste usa `t.Skip` com o
+motivo — nunca mascara falha real como "ambiente".
+
 ### Testes do download de modelos, com servidor que mente
 
 `download_test.go` sobe um `httptest.Server` que sabe fazer `Range` — e sabe
@@ -154,7 +189,10 @@ Escritos a mão, não gerados — eles documentam o contrato de forma executáve
 - `go vet` e `staticcheck` cruzados para `windows/amd64` com `CGO_ENABLED=0`.
 - `go mod tidy` sem diff.
 - `go test -race ./...` no Windows: o pipeline tem cinco goroutines
-  interagindo, e é exatamente a classe de bug mais provável aqui.
+  interagindo, e é exatamente a classe de bug mais provável aqui. **E ele faz
+  mais que detectar corrida:** `-race` liga o `checkptr`, que valida as regras
+  de `unsafe.Pointer` em tempo de execução. Num projeto que fala com o Win32
+  por `syscall`, esse é o segundo motivo — e já pagou: ver abaixo.
 
 #### O ponto cego das build tags, e como ele é fechado
 
@@ -180,6 +218,39 @@ GOOS=windows CGO_ENABLED=0 staticcheck ./...
 O binário é instalado **sem** `GOOS` e só então executado com `GOOS=windows`:
 instalar com `GOOS=windows` geraria um `.exe` que o Linux não executa.
 
+#### `-race` no Windows é também o portão do `checkptr`
+
+Um caso real deste repositório, que vale guardar porque a lição não é óbvia.
+
+A leitura do nível de integridade do processo em foco usava
+`sid.SubAuthorityCount()` e `sid.SubAuthority(n)`, do `x/sys/windows` — o
+caminho óbvio. Esses métodos chamam a API do Windows e convertem o `uintptr`
+devolvido de volta em ponteiro. Como o SID vive **dentro** de um buffer
+alocado pelo Go (é onde `GetTokenInformation` escreve), essa conversão viola as
+regras de `unsafe.Pointer`.
+
+O que aconteceu no CI:
+
+| Passo | Resultado |
+|---|---|
+| `go test ./...` no Windows | **passou** |
+| `go test ./... -v` nos pacotes Win32 | **passou**, todos os 13 |
+| `go test -race ./...` | `fatal error: checkptr: pointer arithmetic result points to invalid allocation` |
+
+Em build normal a conversão passa calada, porque o ponteiro é de fato válido —
+é o tipo de código que funciona até um dia não funcionar. A correção foi ler os
+bytes do SID direto (layout fixo e documentado), sem chamar os acessores.
+
+Duas conclusões para quem mexer aqui:
+
+1. **Um teste Win32 que passa sem `-race` não está verificado.** O passo com
+   `-race` é parte do contrato, não um extra.
+2. **A direção da conversão é o que importa.** `ponteiro → uintptr` é sempre
+   permitido e é o que se usa para passar argumentos a `syscall`. O caminho
+   proibido é `uintptr de syscall → ponteiro`, e ele aparece disfarçado dentro
+   de bibliotecas. O mesmo motivo já havia ditado o uso de `RtlMoveMemory` em
+   vez de `unsafe.Slice` na cópia do clipboard (ver `globalBytes`).
+
 #### O ponto cego que o `GOOS=windows` **não** fecha
 
 `go vet` e `staticcheck` cruzados pegam problemas de compilação e de lint no
@@ -203,17 +274,15 @@ que ele existe mesmo sendo o mais lento.
 
 #### Exceções de lint, e quando removê-las
 
-Um pacote tem `staticcheck.conf` próprio desligando `U1000` ("unused"), com a
-justificativa no arquivo:
+**Não há mais nenhuma.** Dois pacotes tiveram `staticcheck.conf` desligando
+`U1000` ("unused") enquanto eram esqueleto — `internal/adapters/whisper` e
+`internal/adapters/inject/win32` —, cada um com justificativa e um `TODO` no
+arquivo. Os dois arquivos foram apagados quando os adaptadores ganharam corpo,
+porque nenhum símbolo ali é mais só desenho.
 
-| Pacote | Por quê | Remover quando |
-|---|---|---|
-| `internal/adapters/inject/win32` | `clipboardRetry` e `warnedLossy` descrevem a política de retry e o aviso único do ADR-004 | `pasteText`, `Snapshot` e `Restore` implementados |
-
-`internal/adapters/whisper` tinha a mesma exceção e **já não tem**: com o
-supervisor implementado, nenhum símbolo ali é mais só desenho. Essa é a forma
-certa de usar o mecanismo — a exceção vence quando o código a torna
-desnecessária.
+Essa é a forma certa de usar o mecanismo: a exceção é temporária por
+construção, carrega o motivo, e vence quando o código a torna desnecessária. O
+`U1000` segue ligado em todo o repositório.
 
 A alternativa — apagar os símbolos e re-adicioná-los na implementação —
 esconderia essas decisões de quem vai implementar. O `U1000` segue ligado em
@@ -247,8 +316,11 @@ resultado esperado.
 | A5 | Segurar por 10 s | sem repetição de ciclo (`MOD_NOREPEAT`) |
 | A6 | Janela de processo **elevado** em foco (ex.: `cmd` como admin) | o atalho não chega; mensagem explicando (limitação de UIPI, [RISCOS R-02](RISCOS.md)) |
 
-*Não automatizável:* `RegisterHotKey` depende de uma sessão interativa com fila
-de mensagens e foco real.
+*Não automatizável:* o **pressionar** da tecla. `RegisterHotKey` em si funciona
+sem sessão gráfica (vincula-se ao thread, não a uma janela) e por isso o
+registro, o conflito e a liberação no encerramento **são** testados no CI — ver
+abaixo. O que nenhum teste produz é entrada física: sem press não há release, e
+A1, A2, A4, A5 e A6 dependem dos dois.
 
 ### Colagem
 
@@ -263,7 +335,9 @@ de mensagens e foco real.
 | B7 | Clipboard travado por outro processo durante a colagem | `clipboard_locked`, texto salvo no histórico, "colar de novo" funciona |
 
 *Não automatizável:* o comportamento varia por app de destino, que é justamente
-o que se quer verificar.
+o que se quer verificar. O que **é** automatizável, e está no CI, é a camada
+abaixo: o round-trip do clipboard, o layout do `INPUT` aceito pelo `SendInput`
+e a leitura do nível de integridade — ver abaixo.
 
 ### Áudio
 

@@ -52,6 +52,20 @@ jobs:
       - name: go test
         run: go test ./... -count=1
 
+      # Os adaptadores Win32 de novo, agora com -v, e de proposito.
+      #
+      # Esses testes sao os unicos que exercitam Win32 de verdade, e varios
+      # dao Skip quando o runner nao tem o recurso (sem janela em foco,
+      # clipboard tomado). `go test` sem -v ESCONDE o motivo do Skip, e ai o
+      # log diz "ok" sem revelar que nada foi exercitado -- que e a diferenca
+      # entre este job provar algo e so parecer que prova.
+      #
+      # continue-on-error nao entra aqui: o step acima ja decidiu o resultado,
+      # e este roda os mesmos testes. Se este falhar, e porque algo e
+      # genuinamente instavel e vale olhar.
+      - name: go test -v (adaptadores Win32, para ver os Skip)
+        run: go test -v -count=1 ./internal/adapters/inject/... ./internal/adapters/hotkey/...
+
       # O -race pega exatamente a classe de bug mais provavel neste projeto:
       # o pipeline de captura/transcricao/colagem roda em varias goroutines.
       - name: go test -race
