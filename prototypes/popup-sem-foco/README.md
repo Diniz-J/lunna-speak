@@ -33,6 +33,20 @@ chance e o plano B é decidido sem escrever uma linha de cgo.
 necessária, não suficiente: o WebView2 roda em processo separado e suas regras
 de ativação não são as de um controle filho comum.
 
+## Resultado (25/11/2026, Windows 11)
+
+**Executado.** A pergunta foi respondida: os estágios 1, 2 e 3 passam — a janela
+não rouba o foco e o `Ctrl+V` chega ao destino, confirmado a olho pelo marcador
+aparecendo na janela correta.
+
+O estágio 4 (depois de cliques) **falha com o `EDIT` dentro e passa sem ele**,
+com 3 cliques recusados por `MA_NOACTIVATE`. Essa comparação isola a causa:
+conteúdo focável, não o estilo da janela. Daí a restrição de projeto registrada
+em `RISCOS.md`, R-01 — o pop-up é não interativo.
+
+O estágio 3 do README (WebView2 dentro) **continua não implementado**, e é a
+única parte do R-01 ainda em aberto.
+
 ## Como rodar
 
 No Windows 10/11, em uma sessão gráfica (não funciona por SSH sem desktop):

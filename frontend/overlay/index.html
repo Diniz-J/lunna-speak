@@ -8,9 +8,18 @@
 </head>
 <body class="overlay">
   <!--
-    Pop-up do atalho. Roda em uma janela Win32 com WS_EX_NOACTIVATE: NÃO pode
-    conter nada focável (input, button, link, [tabindex]), senão o WebView2
-    tenta tomar o foco e o Ctrl+V vai para o lugar errado.
+    Pop-up do atalho. Roda em uma janela Win32 com WS_EX_NOACTIVATE.
+
+    NÃO pode conter nada focável: input, button, a[href], [tabindex],
+    [contenteditable]. Isto não é precaução teórica — foi MEDIDO em 25/11/2026
+    (ver docs/RISCOS.md, R-01): a mesma janela, com os mesmos estilos, passa no
+    teste sem um controle focável e FALHA com um. Clicar no conteúdo focável
+    ativa a janela apesar do MA_NOACTIVATE, e a partir daí o Ctrl+V entrega o
+    texto no nosso próprio app em vez de no editor do usuário.
+
+    Um "botão de fechar" aqui quebra a função principal do produto. Se algum
+    dia for preciso interagir com o pop-up, a conversa é outra: mudar o
+    desenho, não adicionar o elemento.
   -->
   <div class="overlay-card" aria-live="polite">
     <span id="indicator" class="indicator" data-state="idle"></span>

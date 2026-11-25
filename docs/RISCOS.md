@@ -23,17 +23,57 @@ adicionar um botão de fechar.
 (ADR-001). Elimina o risco e ~40 MB de RAM, ao custo de escrever a onda de
 frequência a mão.
 
-**Como validar cedo:** existe um experimento para isto em
-[`prototypes/popup-sem-foco/`](../prototypes/popup-sem-foco/). Ele cria a janela
-Win32 nua, depois a mesma com um controle focável dentro, e decide por três
-sinais independentes — `GetForegroundWindow` inalterado, `GetActiveWindow` da
-thread em zero, e nenhum `WM_ACTIVATE`/`WM_SETFOCUS` no window proc — em vez de
-depender de inspeção visual. Rode **antes** de construir a UI.
+#### MEDIDO em 25/11/2026, Windows 11, sessão gráfica real
 
-Os dois primeiros estágios são Go puro e já compilam. **O estágio 3 — o WebView2
-dentro do pop-up — continua em aberto**, e é onde o risco realmente vive: ele
-roda em processo separado e suas regras de ativação não são as de um controle
-filho. Estágios 1 e 2 verdes são condição necessária, não suficiente.
+O experimento de [`prototypes/popup-sem-foco/`](../prototypes/popup-sem-foco/)
+foi executado. Duas rodadas, e elas não dizem a mesma coisa — a diferença entre
+elas é o resultado.
+
+**Rodada 1, com um controle `EDIT` dentro do pop-up e colagem ponta a ponta:**
+
+| Estágio | Foreground | Janela nossa ativa | `WM_ACTIVATE` | Veredito |
+|---|---|---|---|---|
+| 1 — pop-up nu | intacto | 0 | 0 | passou |
+| 2 — com `EDIT` dentro | intacto | 0 | 0 | passou |
+| 3 — **depois do `Ctrl+V`** | intacto | 0 | 0 | **passou** |
+| 4 — depois de cliques no pop-up | mudou | `0x202b8` | 1 | **falhou** |
+
+E, confirmado a olho: o marcador `[lunna-proto-1795613525]` **apareceu na janela
+de destino** (o prompt do PowerShell). Nenhuma medição programática cobre isso,
+e é o sinal que importa.
+
+**Rodada 2, idêntica mas SEM o `EDIT` (`-stage2=false`), com 3 cliques no
+pop-up:** todos os estágios passaram. Os 3 cliques foram recusados com
+`MA_NOACTIVATE`, `WM_ACTIVATE` ficou em 0 e o foreground não se moveu.
+
+#### O que isso estabelece, e o que impõe
+
+**A premissa do ADR-001 se sustenta.** Com `WS_POPUP` +
+`WS_EX_NOACTIVATE｜TOPMOST｜TOOLWINDOW｜LAYERED`, o pop-up aparece sobre a janela
+do usuário sem roubar o foco, e o `SendInput(Ctrl+V)` entrega o texto no destino
+certo com o pop-up visível. O plano B (GDI/Direct2D) **não** é necessário por
+este motivo.
+
+**Mas apareceu uma restrição nova, que não estava no desenho:** clicar em
+conteúdo **focável** dentro do pop-up o ativa, apesar do `MA_NOACTIVATE`. A
+comparação entre as duas rodadas isola a causa: a mesma janela, com os mesmos
+estilos e o mesmo `MA_NOACTIVATE`, passa sem o `EDIT` e falha com ele.
+
+O mecanismo provável — e isto é **hipótese, não medição** — é que
+`MA_NOACTIVATE` barra a ativação pelo *mouse*, enquanto o controle filho chama
+`SetFocus` em si mesmo ao ser clicado, e `SetFocus` num filho ativa a janela de
+topo por outro caminho.
+
+**Consequência de projeto, agora obrigatória:** o pop-up é **não interativo**.
+Nada focável dentro dele, e `WS_EX_TRANSPARENT` no estilo para o clique
+atravessar para a janela de baixo — assim a situação do estágio 4 deixa de ser
+alcançável pelo usuário.
+
+**O estágio 3 — o WebView2 dentro do pop-up — continua em aberto**, e agora se
+sabe exatamente o que testar nele: se o HWND do WebView2, ao ser clicado,
+ativa o pai como o `EDIT` ativou. `WS_EX_TRANSPARENT` no pai não
+necessariamente protege um filho, porque o teste de acerto do filho é próprio.
+Estágios 1, 2 e 3 verdes continuam sendo condição necessária, não suficiente.
 
 ### R-02 — UIPI: nada funciona contra janelas elevadas
 
