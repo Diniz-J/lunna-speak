@@ -325,6 +325,32 @@ quem for testar animação:
   página em 1280. A afirmação certa é o invariante — a origem é metade do
   tamanho do próprio elemento — e não o número que ele tem hoje.
 
+#### O tema, e a duplicação que um teste segura
+
+> `o tema forçado bate com o tema do sistema`
+
+Os tokens do tema claro existem em **dois blocos** — um dentro de
+`@media (prefers-color-scheme: light)` e outro em `:root[data-theme="light"]`
+— porque o CSS não deixa combinar uma media query e um seletor na mesma lista,
+e resolver tudo no JS faria a página abrir escura e piscar para clara antes do
+primeiro quadro.
+
+O teste compara os tokens **computados** pelos dois caminhos e reprova se um
+bloco for alterado sem o outro. Foi verificado por mutação: mudar o `--bg` de
+um dos blocos reprova.
+
+Isso corrigiu um bug real: `data-theme="light"` num sistema escuro trocava o
+`color-scheme` e **mantinha a paleta escura** — página escura com controles de
+formulário claros. A escotilha estava documentada como se funcionasse.
+
+> `o pop-up aplica tema e toggles vindos do host`
+
+O pop-up não fala com o backend — não há `go.app.Service` ali, de propósito
+(R-01: ele é não interativo). Quem lê `ui.theme` e `ui.overlay.*` é o host Go,
+que empurra por uma mensagem `ui.settings` na mesma ponte dos eventos. O teste
+cobre aplicar, **voltar atrás** sem recarregar o documento, e ignorar payload
+torto sem quebrar.
+
 ### Aparência: revisão humana, não teste de pixel
 
 Não há comparação de screenshot, e é uma decisão ([ADR-010](DECISOES.md)): um

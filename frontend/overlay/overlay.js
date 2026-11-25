@@ -15,6 +15,38 @@ const ctx = canvas?.getContext('2d');
 // ele aplica vale aqui também — no pop-up, NADA pode ser focável.
 if (arte) arte.append(marca(46));
 
+/*
+  APARENCIA, empurrada pelo host.
+
+  O pop-up nao fala com o backend -- nao ha `go.app.Service` aqui, de
+  proposito (R-01: ele e nao interativo). Entao quem le ui.theme e
+  ui.overlay.* e o Go, que empurra por esta mensagem: na montagem e de novo a
+  cada vez que a configuracao muda.
+
+  O nome do tipo e `ui.settings`, e NAO um evento de uibridge: e conversa
+  interna entre o host do pop-up e o seu documento. Publicar aparencia no
+  barramento faria parecer que o backend tem opiniao sobre cor.
+*/
+globalThis.runtime?.EventsOn?.('ui.settings', (ui) => {
+  if (!ui || typeof ui !== 'object') return;
+
+  // "system" REMOVE o atributo: sem ele quem decide e prefers-color-scheme,
+  // que e o que a palavra promete. Escrever um valor desconhecido faria o CSS
+  // cair no caminho escuro e "system" passaria a significar "escuro".
+  const raiz = document.documentElement;
+  if (ui.theme === 'light' || ui.theme === 'dark') {
+    raiz.dataset.theme = ui.theme;
+  } else {
+    delete raiz.dataset.theme;
+  }
+
+  // Esconder por atributo no cartao, e nao removendo o elemento: overlay.js
+  // guarda referencias para canvas e texto desde a montagem, e remove-los
+  // obrigaria a reconstruir tudo a cada mudanca de configuracao.
+  cartao?.toggleAttribute('data-sem-onda', ui.showWaveform === false);
+  cartao?.toggleAttribute('data-sem-texto', ui.showText === false);
+});
+
 const levels = levelsBuffer();
 
 /*

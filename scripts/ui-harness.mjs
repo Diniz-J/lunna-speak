@@ -81,7 +81,17 @@ window.__estado = {
     model: { active: 'ggml-small', language: 'pt', allowDownload: true },
     output: { method: 'paste', restoreClipboard: true, restoreDelayMillis: 150, typeIntervalMillis: 0 },
     history: { enabled: true, retentionDays: 0 },
-    ui: { startMinimized: false },
+    // O stub espelha a Config de verdade: um campo que o formulario conhece e
+    // que falta aqui vira "mudanca" no primeiro Salvar, e o teste de patch
+    // parcial reprova por culpa do stub, nao do codigo.
+    ui: {
+      startMinimized: false,
+      theme: 'system',
+      overlay: {
+        position: 'bottom-center', opacity: 0.95, showWaveform: true,
+        showText: true, hideDelayMs: 1500, fps: 30,
+      },
+    },
   },
   dispositivos: [
     { id: 'mic-1', name: 'Microfone do headset', isDefault: true },

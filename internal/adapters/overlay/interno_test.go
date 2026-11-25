@@ -143,3 +143,42 @@ func temPedido(o *Overlay, tipo tipoPedido) bool {
 		}
 	}
 }
+
+// SetUI guarda os ajustes E avisa a janela. As duas coisas importam: o valor
+// guardado e o que o host aplica ao montar o WebView2 (primeiro ditado), e o
+// pedido e o que atualiza um pop-up que ja esta no ar.
+func TestSetUIGuardaEAvisa(t *testing.T) {
+	o := New(Options{})
+
+	if got := o.uiAtual().Theme; got != "" {
+		t.Errorf("tema inicial deveria ser vazio, foi %q", got)
+	}
+
+	o.SetUI(UISettings{Theme: "light", ShowWaveform: false, ShowText: true})
+
+	ui := o.uiAtual()
+	if ui.Theme != "light" || ui.ShowWaveform || !ui.ShowText {
+		t.Errorf("ajustes nao foram guardados: %+v", ui)
+	}
+	// O pedido atravessa MESMO com a janela oculta: o ajuste precisa estar
+	// valendo quando ela aparecer.
+	if !temPedido(o, pedidoAparencia) {
+		t.Error("SetUI deveria enfileirar um pedido de aparencia")
+	}
+}
+
+// O host serializa UISettings e entrega ao documento pela mesma ponte dos
+// eventos. Se os nomes dos campos mudarem sem o JS acompanhar, o pop-up
+// ignora os ajustes em silencio.
+func TestUISettingsViajaComOsNomesQueOJSEspera(t *testing.T) {
+	o := New(Options{})
+	js, err := o.chamadaJS(EventUISettings, UISettings{Theme: "dark", ShowWaveform: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, quer := range []string{`"type":"ui.settings"`, `"theme":"dark"`, `"showWaveform":true`, `"showText":false`} {
+		if !strings.Contains(js, quer) {
+			t.Errorf("faltou %s em %q", quer, js)
+		}
+	}
+}

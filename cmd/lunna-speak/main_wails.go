@@ -32,6 +32,7 @@ import (
 	"github.com/Diniz-J/lunna-speak/frontend"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/overlay"
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
+	"github.com/Diniz-J/lunna-speak/internal/config"
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/uibridge"
 )
@@ -82,6 +83,19 @@ func runApp(ctx context.Context, a *bootstrap.App) error {
 		return erro
 	}
 	return p.esperarNucleo()
+}
+
+// aparenciaDe extrai de uma Config os ajustes que o DOCUMENTO do pop-up
+// aplica sozinho: tema, onda e texto.
+//
+// O pop-up nao le a config por conta propria porque nao fala com o backend --
+// nao ha `go.app.Service` ali, de proposito (R-01: ele e nao interativo).
+func aparenciaDe(cfg config.Config) overlay.UISettings {
+	return overlay.UISettings{
+		Theme:        cfg.UI.Theme,
+		ShowWaveform: cfg.UI.Overlay.ShowWaveform,
+		ShowText:     cfg.UI.Overlay.ShowText,
+	}
 }
 
 // rotaDaJanelaPrincipal serve a janela principal na raiz.
@@ -167,6 +181,7 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 		Opacity:   cfg.UI.Overlay.Opacity,
 		HideDelay: time.Duration(cfg.UI.Overlay.HideDelayMillis) * time.Millisecond,
 		DataPath:  filepath.Join(p.app.DataDir, "webview2"),
+		UI:        aparenciaDe(cfg),
 		OnError: func(err error) {
 			p.app.Logger.Warn("pop-up do ditado", slog.Any("erro", err))
 		},
@@ -237,6 +252,11 @@ func (p *ponte) encaminharEventos(ctx, ctxWails context.Context) error {
 		case <-p.app.Bus.Notify():
 			for _, ev := range p.app.Bus.Drain() {
 				wailsruntime.EventsEmit(ctxWails, ev.Type, ev.Payload)
+				// A config mudou em alguma janela. Sem isto o pop-up ficaria
+				// no tema anterior ate o app reiniciar.
+				if ev.Type == uibridge.EventConfigChanged && p.popup != nil {
+					p.popup.SetUI(aparenciaDe(p.app.Store.Current()))
+				}
 				// O pop-up e a outra consumidora dos MESMOS eventos. Ele
 				// decide sozinho quando aparecer e sumir, a partir de
 				// state.changed -- espalhar essa regra por aqui so criaria um

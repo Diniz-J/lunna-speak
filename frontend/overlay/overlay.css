@@ -290,6 +290,14 @@ body.overlay {
    usuario esta lendo o resultado. */
 .overlay-card:not([data-state="recording"]) #waveform { display: none; }
 
+/* ui.overlay.showWaveform / showText desligados.
+   
+   Por atributo no cartao em vez de remover o elemento: overlay.js guarda as
+   referencias do canvas e do texto desde a montagem, e remove-los obrigaria a
+   reconstruir tudo a cada mudanca de configuracao. */
+.overlay-card[data-sem-onda] #waveform { display: none; }
+.overlay-card[data-sem-texto] .overlay-text { display: none; }
+
 .overlay-text {
   margin: 0;
   font-size: var(--t-lg);

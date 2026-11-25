@@ -179,8 +179,6 @@ faltava era a honestidade sobre o estado.
 | `whisper.dropHallucinations` | o filtro de alucinações não existe; o texto do motor é usado como veio |
 | `whisper.noSpeechThreshold` | não é enviado ao `whisper-server` |
 | `history.storeAudio` | o áudio **nunca** é gravado em disco, ligado ou não. O efeito prático casa com o padrão (`false`), então ligá-lo não cria risco — apenas não faz nada |
-| `ui.theme` | o tema segue `prefers-color-scheme` do sistema; a escolha manual não é lida |
-| `ui.overlay.showWaveform`, `ui.overlay.showText` | o pop-up mostra os dois sempre |
 | `paths.dataDir`, `paths.databaseUrl` | os caminhos vêm de `%APPDATA%` e das flags, não destes campos |
 
 Não estão nesta lista, e foram verificados: todos os `*Ms`/`*Seconds` e
@@ -188,7 +186,9 @@ Não estão nesta lista, e foram verificados: todos os `*Ms`/`*Seconds` e
 pelo nome do campo no código não os encontra, e foi assim que duas varreduras
 anteriores os acusaram de mortos por engano.
 
-`history.retentionDays` **estava** nesta lista e saiu: ver `internal/app/retention.go`.
+Saíram desta lista: `history.retentionDays` (`internal/app/retention.go`) e
+`ui.theme` / `ui.overlay.showWaveform` / `ui.overlay.showText`, aplicados nas
+duas janelas.
 
 ## Variáveis de ambiente
 
