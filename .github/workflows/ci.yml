@@ -261,6 +261,13 @@ jobs:
       - name: testes da janela principal
         run: node scripts/test-ui.mjs
 
+      # O gerador de imagens divide o arcabouco com os testes, entao ele quebra
+      # junto quando a montagem muda -- e quebraria em silencio, porque ninguem
+      # roda um script de screenshot todo dia. Gera numa pasta temporaria e
+      # descarta: o que se verifica aqui e que ele ainda SOBE, nao as imagens.
+      - name: o gerador de imagens ainda funciona
+        run: node scripts/screenshot-ui.mjs "${{ runner.temp }}/telas"
+
   # Verificacoes de higiene que nao dependem de toolchain Go.
   tidy:
     name: go.mod arrumado

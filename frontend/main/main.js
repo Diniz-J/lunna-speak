@@ -1,5 +1,5 @@
-// Janela principal: histórico, configurações, dicionário, modelos e
-// diagnóstico. Cinco abas, uma por grupo de métodos de uibridge.API.
+// Janela principal: início, histórico, dicionário, modelos, configurações e
+// diagnóstico. Seis abas, uma por grupo de métodos de uibridge.API.
 //
 // Sem framework e sem build step, por decisão de projeto (ADR-001). O que isso
 // exige em troca: nada de innerHTML com dado vindo do backend. Uma transcrição
@@ -7,6 +7,7 @@
 // textContent ou por createElement. As funções `el` e `texto` abaixo existem
 // para que o caminho seguro seja também o mais curto.
 import { Events, on, handshake, call } from '../shared/bridge.js';
+import { icone, marca } from '../shared/icons.js';
 
 // --- utilidades de DOM ---
 
@@ -81,18 +82,86 @@ function mensagemDeErro(err) {
 
 // --- abas ---
 
-const abas = ['history', 'settings', 'dictionary', 'models', 'diagnostics'];
+const abas = ['home', 'history', 'dictionary', 'models', 'settings', 'diagnostics'];
+
+/**
+ * Subtítulo do cabeçalho, por aba.
+ *
+ * Existe porque a frase fixa que estava ali ("aperte o atalho em qualquer
+ * janela...") repetia palavra por palavra o texto do cartão do Início, e nas
+ * outras abas não dizia nada sobre a tela que o usuário estava vendo.
+ */
+const SUBTITULO_DA_ABA = {
+  // O Início não entra aqui: o subtítulo dele é o ESTADO, montado em
+  // render.home a partir do que está pronto ou faltando.
+  history: 'Tudo o que passou pelo atalho. Nada saiu desta máquina.',
+  dictionary: 'Palavras que a transcrição erra, e a grafia que você quer no lugar.',
+  models: 'O que faz a transcrição. Baixa uma vez, roda daqui em diante sem rede.',
+  settings: 'Atalho, microfone, motor e a forma como o texto chega ao cursor.',
+  diagnostics: 'O estado interno, pronto para colar num relato de problema.',
+};
+
+/**
+ * Título do cabeçalho, por aba.
+ *
+ * O Início é o único com saudação: ela é um cumprimento de chegada, e repetida
+ * acima de um formulário de configurações vira ruído.
+ */
+const TITULO_DA_ABA = {
+  // O Início tem um título próprio, abaixo: o produto em três palavras. Antes
+  // era uma saudação por hora do dia, que era ideia emprestada e não dizia
+  // nada sobre o app.
+  home: 'Segure, fale, solte.',
+  history: 'Histórico',
+  dictionary: 'Dicionário',
+  models: 'Modelos de voz',
+  settings: 'Configurações',
+  diagnostics: 'Diagnóstico',
+};
+
+/** Ícone de cada aba na barra lateral. */
+const ICONE_DA_ABA = {
+  home: 'inicio',
+  history: 'historico',
+  dictionary: 'dicionario',
+  models: 'modelos',
+  settings: 'configuracoes',
+  diagnostics: 'diagnostico',
+};
 
 /** Renderizadores por aba, preenchidos abaixo. */
 const render = {};
 
+/**
+ * Trava da navegação.
+ *
+ * Ligada quando o handshake reprova (versão de protocolo divergente). Sem ela
+ * a UI só deixava de desenhar a PRIMEIRA aba: os botões continuavam ligados, e
+ * um clique montava exatamente as telas que a janela acabou de declarar que
+ * não entende. Descoberta por um teste que clicava numa aba depois da
+ * divergência.
+ */
+let navegacaoBloqueada = false;
+
+function bloquearNavegacao() {
+  navegacaoBloqueada = true;
+  for (const b of document.querySelectorAll('.tabs button')) b.disabled = true;
+}
+
 function mostrarAba(nome) {
+  if (navegacaoBloqueada) return;
   for (const a of abas) {
     const painel = document.getElementById(`tab-${a}`);
     const botao = document.querySelector(`.tabs button[data-tab="${a}"]`);
     if (painel) painel.hidden = a !== nome;
     if (botao) botao.setAttribute('aria-selected', String(a === nome));
   }
+  const titulo = $('#titulo-tela');
+  if (titulo) titulo.textContent = TITULO_DA_ABA[nome] ?? '';
+
+  const sub = $('.subtitulo');
+  if (sub) sub.textContent = SUBTITULO_DA_ABA[nome] ?? '';
+
   // Recarrega ao entrar, em vez de manter cache: estas telas são pequenas e
   // dado velho aqui (um modelo que terminou de baixar, um termo que outra
   // janela salvou) é pior que uma consulta a mais.
@@ -101,9 +170,210 @@ function mostrarAba(nome) {
 
 function ligarAbas() {
   for (const b of document.querySelectorAll('.tabs button')) {
+    // O rótulo vem do HTML e é envolvido num <span> para que a lateral
+    // estreita possa escondê-lo sem esconder o ícone (ver main.css).
+    const rotulo = el('span', { text: b.textContent.trim() });
+    b.replaceChildren(icone(ICONE_DA_ABA[b.dataset.tab] ?? 'inicio'), rotulo);
     b.addEventListener('click', () => mostrarAba(b.dataset.tab));
   }
 }
+
+/** Desenha a marca na barra lateral. */
+function ligarMarca() {
+  const alvo = $('#marca');
+  if (alvo) alvo.prepend(marca(30));
+}
+
+
+// --- aba: início ---
+
+/** Nomes legíveis das teclas, para o atalho não aparecer como "ctrl+alt+space". */
+const NOME_DA_TECLA = {
+  ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', shift: 'Shift',
+  win: 'Win', super: 'Win', meta: 'Win',
+  space: 'Espaço', enter: 'Enter', tab: 'Tab', esc: 'Esc', escape: 'Esc',
+};
+
+/** Nome legível de uma combinação: "ctrl+alt+space" vira "Ctrl + Alt + Espaço". */
+function atalhoLegivel(combo) {
+  return String(combo || '')
+    .split('+')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((parte) => NOME_DA_TECLA[parte.toLowerCase()] ?? parte.toUpperCase())
+    .join(' + ');
+}
+
+/**
+ * Desenha um atalho como teclas.
+ *
+ * A combinação vem da config no formato do backend ("ctrl+alt+space"). Mostrar
+ * isso cru obrigaria o usuário a traduzir; aqui vira Ctrl + Alt + Espaço, com
+ * cada tecla desenhada como tecla.
+ */
+function comboDeTeclas(combo, classe = 'combo') {
+  const partes = String(combo || '').split('+').map((x) => x.trim()).filter(Boolean);
+  if (partes.length === 0) return el('span', { class: classe }, el('em', { text: 'nenhum atalho definido' }));
+
+  const nos = [];
+  partes.forEach((parte, i) => {
+    if (i > 0) nos.push(el('span', { class: 'mais', text: '+' }));
+    const chave = parte.toLowerCase();
+    nos.push(el('kbd', { class: 'tecla', text: NOME_DA_TECLA[chave] ?? parte.toUpperCase() }));
+  });
+  return el('span', { class: classe }, nos);
+}
+
+
+/**
+ * Um item da grade de prontidão.
+ *
+ * A ANATOMIA É DELIBERADA, e diferente do cartão de status comum (caixinha de
+ * ícone à esquerda, pílula à direita). Aqui:
+ *
+ *   - um trilho colorido na borda esquerda carrega o estado. É a primeira
+ *     coisa que o olho pega ao varrer a coluna, e funciona mesmo para quem
+ *     está lendo só com a visão periférica;
+ *   - o RÓTULO é pequeno e fica em cima; o VALOR é grande e fica embaixo. O
+ *     usuário não vem aqui perguntar "o que é microfone" -- ele vem saber
+ *     QUAL microfone. A hierarquia segue a pergunta, não a gramática;
+ *   - a palavra do estado fica ao lado do rótulo, em caixa alta pequena, para
+ *     quem precisa da palavra e não só da cor.
+ */
+function itemDeProntidao(nomeIcone, rotulo, valor, situacao, nivel) {
+  return el('article', { class: 'prontidao-item', 'data-nivel': nivel },
+    el('div', { class: 'prontidao-topo' },
+      icone(nomeIcone),
+      el('span', { class: 'prontidao-rotulo', text: rotulo }),
+      el('span', { class: 'prontidao-situacao', text: situacao }),
+    ),
+    el('p', { class: 'prontidao-valor', text: valor, title: valor }),
+  );
+}
+
+/** Campo de estrelas do cartão principal, em CSS. Não carrega informação. */
+function ceu() {
+  return el('div', { class: 'ceu', 'aria-hidden': 'true' });
+}
+
+/**
+ * Tela inicial.
+ *
+ * O ATALHO É A PEÇA CENTRAL, e isso não é escolha de layout: a interface deste
+ * app é o atalho. A janela é onde se confere o que saiu. Pôr a combinação em
+ * teclas grandes no meio da tela diz, sem texto explicativo, o que o usuário
+ * precisa fazer -- e é o oposto de escondê-la num rótulo pequeno ao lado de um
+ * desenho decorativo.
+ *
+ * Não há método novo no backend para esta tela: tudo sai de GetConfig,
+ * ListModels, ListDevices e Diagnostics, que já existiam. Uma tela de resumo
+ * que exigisse um endpoint próprio seria a tela ditando a API.
+ */
+render.home = async () => {
+  const painel = $('#tab-home');
+  trocar(painel, el('p', { class: 'vazio', text: 'carregando…' }));
+
+  let cfg, modelos, dispositivos, diag;
+  try {
+    // Em paralelo: quatro chamadas independentes. Em série, o usuário esperaria
+    // a soma das quatro toda vez que voltasse para esta aba.
+    [cfg, modelos, dispositivos, diag] = await Promise.all([
+      call.getConfig(),
+      call.listModels().catch(() => []),
+      call.listDevices().catch(() => []),
+      call.diagnostics().catch(() => null),
+    ]);
+  } catch (err) {
+    trocar(painel, el('p', { class: 'erro', text: mensagemDeErro(err) }));
+    return;
+  }
+
+  const ativo = (modelos ?? []).find((m) => m.active) ?? null;
+  const dispositivo = (dispositivos ?? []).find((d) => d.id === (cfg?.audio?.deviceId || ''));
+  const modeloPronto = ativo?.status === 'ready';
+  const atalho = cfg?.hotkeys?.dictate || '';
+  const motorNoAr = diag?.motor?.running === true;
+  const historicoLigado = cfg?.history?.enabled !== false;
+
+  // O subtítulo do cabeçalho é o estado, e não uma frase fixa: é a resposta à
+  // única pergunta que esta tela existe para responder.
+  const sub = $('.subtitulo');
+  if (sub) {
+    sub.textContent = modeloPronto && atalho
+      ? 'Está tudo pronto. Experimente em qualquer janela — o texto aparece onde o cursor estiver.'
+      : (!atalho
+        ? 'Sem atalho registrado, o ditado não tem como começar. Defina um em Configurações.'
+        : 'Falta um modelo de voz. Baixe um em Modelos e o ditado passa a funcionar sem rede.');
+  }
+
+  const hero = el('div', { class: 'cartao hero' },
+    ceu(),
+    el('div', { class: 'hero-lua' }, marca(58)),
+    atalho
+      ? comboDeTeclas(atalho, 'combo grande')
+      : el('p', { class: 'hero-sem-atalho', text: 'nenhum atalho registrado' }),
+    el('p', { class: 'hero-instrucao', text: atalho
+      ? 'Segure em qualquer janela, fale, e solte.'
+      : 'Defina uma combinação para começar a ditar.' }),
+    el('div', { class: 'hero-acoes' },
+      el('button', {
+        class: 'btn primario',
+        type: 'button',
+        disabled: !atalho,
+        onclick: async () => {
+          try {
+            await call.testHotkey(atalho);
+            avisar('o atalho está livre e funciona', 'ok');
+          } catch (err) {
+            avisar(mensagemDeErro(err), 'erro');
+          }
+        },
+      }, icone('teclado'), 'Testar atalho'),
+      el('button', {
+        class: 'btn',
+        type: 'button',
+        onclick: () => mostrarAba(modeloPronto ? 'settings' : 'models'),
+      }, icone(modeloPronto ? 'configuracoes' : 'baixar'),
+         modeloPronto ? 'Trocar combinação' : 'Baixar um modelo'),
+    ),
+  );
+
+  const grade = el('div', { class: 'grade-prontidao' },
+    itemDeProntidao('modelos', 'Modelo',
+      ativo ? `${ativo.displayName || ativo.id} · ${formatarBytes(ativo.sizeBytes)}` : 'nenhum baixado',
+      modeloPronto ? 'pronto' : (ROTULO_STATUS[ativo?.status] ?? 'ausente'),
+      modeloPronto ? 'ok' : 'atencao'),
+
+    itemDeProntidao('microfone', 'Microfone',
+      dispositivo?.name || 'Padrão do sistema',
+      'em uso', 'ok'),
+
+    // O motor é o whisper-server rodando como processo filho (ADR-002). Não é
+    // um detalhe de implementação escondido: quando ele cai, o ditado para, e
+    // o usuário precisa ver isso aqui e não numa aba de diagnóstico.
+    itemDeProntidao('motor', 'Motor',
+      motorNoAr
+        ? `whisper-server no ar${diag?.motor?.modelId ? ` · ${diag.motor.modelId}` : ''}`
+        : 'parado — sobe no primeiro ditado',
+      motorNoAr ? 'no ar' : 'em espera',
+      motorNoAr ? 'ok' : 'neutro'),
+
+    itemDeProntidao('historico', 'Histórico',
+      historicoLigado
+        ? (cfg?.history?.retentionDays > 0
+          ? `guardado por ${cfg.history.retentionDays} dias nesta máquina`
+          : 'guardado nesta máquina, sem prazo')
+        : 'não está sendo guardado',
+      historicoLigado ? 'ligado' : 'desligado',
+      historicoLigado ? 'ok' : 'neutro'),
+  );
+
+  trocar(painel,
+    hero,
+    el('h2', { class: 'titulo-secao', text: 'Prontidão' }),
+    grade,
+  );
+};
 
 // --- aba: histórico ---
 
@@ -133,7 +403,10 @@ render.history = async () => {
   });
 
   const lista = el('div', { id: 'history-list', class: 'lista' });
-  trocar(painel, el('div', { class: 'barra-filtro' }, busca), lista);
+  trocar(painel,
+    el('div', { class: 'barra-filtro' },
+      el('div', { class: 'campo-busca' }, icone('busca'), busca)),
+    lista);
 
   try {
     const itens = (await call.listHistory(buscaHistorico, PAGINA, paginaHistorico * PAGINA)) ?? [];
@@ -164,8 +437,10 @@ function linhaHistorico(h) {
       el('span', { text: meta }),
       el('span', { class: 'acoes' },
         el('button', {
-          class: 'link',
-          text: 'colar de novo',
+          class: 'acao',
+          type: 'button',
+          title: 'colar de novo',
+          'aria-label': 'colar de novo',
           onclick: async () => {
             try {
               await call.pasteAgain(h.id);
@@ -174,10 +449,12 @@ function linhaHistorico(h) {
               avisar(mensagemDeErro(err), 'erro');
             }
           },
-        }),
+        }, icone('colar')),
         el('button', {
-          class: 'link perigo',
-          text: 'excluir',
+          class: 'acao perigo',
+          type: 'button',
+          title: 'excluir',
+          'aria-label': 'excluir',
           onclick: async () => {
             try {
               await call.deleteHistory(h.id);
@@ -186,7 +463,7 @@ function linhaHistorico(h) {
               avisar(mensagemDeErro(err), 'erro');
             }
           },
-        }),
+        }, icone('excluir')),
       ),
     ),
   );
@@ -404,7 +681,7 @@ function formularioDeTermo() {
     'aria-label': 'variantes',
   });
   const form = el('form', { id: 'term-form', class: 'barra-filtro' }, termo, variantes,
-    el('button', { type: 'submit', text: 'Adicionar' }));
+    el('button', { class: 'btn primario', type: 'submit' }, icone('check'), 'Adicionar'));
 
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -449,8 +726,10 @@ function linhaTermo(t) {
           }),
           'ativo'),
         el('button', {
-          class: 'link perigo',
-          text: 'excluir',
+          class: 'acao perigo',
+          type: 'button',
+          title: 'excluir',
+          'aria-label': 'excluir',
           onclick: async () => {
             try {
               await call.deleteTerm(t.id);
@@ -459,7 +738,7 @@ function linhaTermo(t) {
               avisar(mensagemDeErro(err), 'erro');
             }
           },
-        }),
+        }, icone('excluir')),
       ),
     ),
   );
@@ -494,8 +773,8 @@ function linhaModelo(m) {
     acoes.append(el('span', { class: 'pill', 'data-state': 'idle', text: 'em uso' }));
   } else {
     acoes.append(el('button', {
-      class: 'link',
-      text: m.status === 'ready' ? 'usar' : 'baixar e usar',
+      class: 'btn',
+      type: 'button',
       onclick: async () => {
         try {
           await call.selectModel(m.id);
@@ -504,12 +783,15 @@ function linhaModelo(m) {
           avisar(mensagemDeErro(err), 'erro');
         }
       },
-    }));
+    }, icone(m.status === 'ready' ? 'check' : 'baixar'),
+       m.status === 'ready' ? 'usar' : 'baixar e usar'));
   }
   if (m.status !== 'absent' && !m.active) {
     acoes.append(el('button', {
-      class: 'link perigo',
-      text: 'remover',
+      class: 'acao perigo',
+      type: 'button',
+      title: 'remover',
+      'aria-label': 'remover',
       onclick: async () => {
         try {
           await call.removeModel(m.id);
@@ -518,7 +800,7 @@ function linhaModelo(m) {
           avisar(mensagemDeErro(err), 'erro');
         }
       },
-    }));
+    }, icone('excluir')));
   }
 
   return el('article', { class: 'item', 'data-id': m.id, 'data-status': m.status },
@@ -550,8 +832,9 @@ render.diagnostics = async () => {
         el('dd', { text: typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v) }),
       );
     }
-    trocar(painel, tabela, el('div', { class: 'acoes-form' },
-      el('button', { type: 'button', text: 'Atualizar', onclick: () => render.diagnostics() }),
+    trocar(painel, el('div', { class: 'cartao' }, tabela), el('div', { class: 'acoes-form' },
+      el('button', { class: 'btn', type: 'button', onclick: () => render.diagnostics() },
+        icone('motor'), 'Atualizar'),
     ));
   } catch (err) {
     trocar(painel, el('p', { class: 'erro', text: mensagemDeErro(err) }));
@@ -560,10 +843,49 @@ render.diagnostics = async () => {
 
 // --- eventos do backend ---
 
+/**
+ * Rótulos dos estados do ciclo de ditado.
+ *
+ * O backend manda o identificador em inglês (é o contrato de uibridge), e a
+ * tradução mora aqui: a regra do frontend é que texto de ERRO vem pronto do
+ * backend em pt-BR, mas um identificador de máquina não é texto de erro.
+ */
+const ROTULO_ESTADO = {
+  idle: 'ocioso',
+  recording: 'gravando',
+  transcribing: 'transcrevendo',
+  injecting: 'colando',
+  error: 'erro',
+};
+
+/**
+ * O "pop" da lua do Início quando a transcrição chega.
+ *
+ * O mesmo gesto do pop-up, pelo mesmo motivo: avisar que terminou. Aqui ele
+ * importa menos -- quem dita normalmente está em outra janela -- mas ter dois
+ * comportamentos diferentes para o mesmo evento seria pior que não ter
+ * nenhum.
+ *
+ * A classe sai no `animationend` e não por timer: um timer que não casasse com
+ * a duração do CSS deixaria a classe grudada, e o segundo ditado não animaria.
+ */
+function popDaLua() {
+  const lua = $('.hero-lua');
+  if (!lua || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  lua.classList.remove('pop');
+  // Reflow forçado: sem isso o navegador vê a mesma classe e não reanima.
+  void lua.offsetWidth;
+  lua.classList.add('pop');
+  lua.addEventListener('animationend', () => lua.classList.remove('pop'), { once: true });
+}
+
 function ligarEventos() {
   on(Events.StateChanged, ({ to }) => {
     const elState = $('#state');
-    if (elState) { elState.dataset.state = to; elState.textContent = to; }
+    if (elState) { elState.dataset.state = to; elState.textContent = ROTULO_ESTADO[to] ?? to; }
+    // Na <body> também: é o que permite ao CSS animar a onda do Início sem
+    // que o JS precise tocar em cada barra.
+    document.body.dataset.state = to;
   });
 
   on(Events.EngineStatus, ({ running, modelId, lastError }) => {
@@ -571,9 +893,12 @@ function ligarEventos() {
     if (!e) return;
     e.dataset.state = running ? 'idle' : 'error';
     e.textContent = running ? `motor: ${modelId}` : `motor: ${lastError || 'parado'}`;
+    // O Início mostra o modelo ativo; se o motor trocou, ele está velho.
+    if (!$('#tab-home')?.hidden) render.home();
   });
 
   on(Events.TranscriptFinal, () => {
+    popDaLua();
     // Só recarrega se a aba estiver visível: recarregar uma aba oculta
     // gastaria uma consulta ao banco a cada ditado sem ninguém ver.
     if (!$('#tab-history')?.hidden) render.history();
@@ -609,6 +934,7 @@ function ligarEventos() {
  * stub da ponte, em vez de depender da ordem de carregamento do módulo.
  */
 export async function iniciar() {
+  ligarMarca();
   ligarAbas();
   ligarEventos();
 
@@ -620,10 +946,11 @@ export async function iniciar() {
     // Divergência de protocolo é erro, não aviso: a UI mostra e para, em vez
     // de desenhar telas com payloads que não entende.
     avisar(mensagemDeErro(err), 'erro');
+    bloquearNavegacao();
     return;
   }
 
-  mostrarAba('history');
+  mostrarAba('home');
 }
 
 // Em produção o módulo é carregado pelo index.html e sobe sozinho. No teste, o

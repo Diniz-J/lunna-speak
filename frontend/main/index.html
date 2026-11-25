@@ -9,44 +9,80 @@
 </head>
 <body class="janela">
   <!--
-    Esqueleto da janela principal. As seções abaixo correspondem 1:1 aos
-    métodos de uibridge.API; nenhuma delas tem lógica ainda.
+    Esqueleto da janela principal.
+
+    A ESTRUTURA E UMA DECISAO, nao so estilo. Barra lateral fixa com a marca em
+    cima e o estado do motor embaixo; a coluna da direita rola. O que isso
+    compra: as duas informacoes que o usuario mais precisa conferir -- qual
+    modelo esta ativo e se o motor subiu -- ficam SEMPRE visiveis, em qualquer
+    aba, em vez de viverem dentro de uma aba de diagnostico que ninguem abre.
+
+    As secoes correspondem 1:1 aos metodos de uibridge.API; o mapa de cada uma
+    esta no comentario acima dela.
   -->
-  <header class="topbar">
-    <h1>lunna-speak</h1>
-    <span id="engine-status" class="pill" data-state="unknown">motor: —</span>
-    <span id="state" class="pill" data-state="idle">ocioso</span>
-  </header>
+  <div class="app">
+    <aside class="lateral">
+      <!-- A marca. O SVG e inserido por shared/icons.js: ver o porque la. -->
+      <div class="marca" id="marca">
+        <div class="marca-texto">
+          <strong>lunna<span class="marca-sufixo">speak</span></strong>
+          <span>nada sai desta máquina</span>
+        </div>
+      </div>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" aria-selected="true" data-tab="history">Histórico</button>
-    <button role="tab" data-tab="settings">Configurações</button>
-    <button role="tab" data-tab="dictionary">Dicionário</button>
-    <button role="tab" data-tab="models">Modelos</button>
-    <button role="tab" data-tab="diagnostics">Diagnóstico</button>
-  </nav>
+      <!--
+        A navegacao e um tablist de verdade (role=tablist + aria-selected), so
+        que disposto na vertical. Os icones sao inseridos por main.js, e cada
+        botao mantem seu rotulo em texto: icone sozinho em barra lateral obriga
+        o usuario a decorar simbolos.
+      -->
+      <nav class="tabs" role="tablist" aria-label="Seções">
+        <button role="tab" aria-selected="true" data-tab="home">Início</button>
+        <button role="tab" aria-selected="false" data-tab="history">Histórico</button>
+        <button role="tab" aria-selected="false" data-tab="dictionary">Dicionário</button>
+        <button role="tab" aria-selected="false" data-tab="models">Modelos</button>
+        <button role="tab" aria-selected="false" data-tab="settings">Configurações</button>
+        <button role="tab" aria-selected="false" data-tab="diagnostics">Diagnóstico</button>
+      </nav>
 
-  <main>
-    <!-- Cada secao e preenchida por um renderizador em main.js, a partir dos
-         metodos de uibridge.API indicados. -->
-    <!-- ListHistory / DeleteHistory / PasteAgain -->
-    <section id="tab-history" role="tabpanel" aria-label="Histórico"></section>
-    <!-- GetConfig / SetConfig / ListDevices / TestHotkey -->
-    <section id="tab-settings" role="tabpanel" aria-label="Configurações" hidden></section>
-    <!-- ListTerms / UpsertTerm / DeleteTerm -->
-    <section id="tab-dictionary" role="tabpanel" aria-label="Dicionário" hidden></section>
-    <!-- ListModels / DownloadModel / SelectModel / RemoveModel -->
-    <section id="tab-models" role="tabpanel" aria-label="Modelos" hidden></section>
-    <!-- Diagnostics -->
-    <section id="tab-diagnostics" role="tabpanel" aria-label="Diagnóstico" hidden></section>
-  </main>
+      <!-- Rodape da lateral: o motor. Fora da area de rolagem de proposito. -->
+      <div class="cartao-motor">
+        <span id="engine-status" class="pill" data-state="unknown">motor: —</span>
+      </div>
+    </aside>
 
-  <!-- Barra de status: o unico lugar onde mensagem de erro aparece. O texto
-       vem do backend ja em pt-BR (ver frontend/README.md, regra 5). -->
-  <footer class="rodape">
-    <output id="status-bar" role="status" aria-live="polite" hidden></output>
-    <span id="app-version" class="versao"></span>
-  </footer>
+    <div class="coluna">
+      <header class="topbar">
+        <div class="topbar-titulo">
+          <h1 id="titulo-tela"></h1>
+          <p class="subtitulo"></p>
+        </div>
+        <span id="state" class="pill" data-state="idle">ocioso</span>
+      </header>
+
+      <main>
+        <!-- Diagnostics / ListModels / GetConfig / ListDevices -->
+        <section id="tab-home" role="tabpanel" aria-label="Início"></section>
+        <!-- ListHistory / DeleteHistory / PasteAgain -->
+        <section id="tab-history" role="tabpanel" aria-label="Histórico" hidden></section>
+        <!-- GetConfig / SetConfig / ListDevices / TestHotkey -->
+        <section id="tab-settings" role="tabpanel" aria-label="Configurações" hidden></section>
+        <!-- ListTerms / UpsertTerm / DeleteTerm -->
+        <section id="tab-dictionary" role="tabpanel" aria-label="Dicionário" hidden></section>
+        <!-- ListModels / DownloadModel / SelectModel / RemoveModel -->
+        <section id="tab-models" role="tabpanel" aria-label="Modelos" hidden></section>
+        <!-- Diagnostics -->
+        <section id="tab-diagnostics" role="tabpanel" aria-label="Diagnóstico" hidden></section>
+      </main>
+
+      <!-- Barra de status: o unico lugar onde mensagem de erro aparece. O texto
+           vem do backend ja em pt-BR (ver frontend/README.md, regra 5). -->
+      <footer class="rodape">
+        <output id="status-bar" role="status" aria-live="polite" hidden></output>
+        <span id="app-version" class="versao"></span>
+      </footer>
+    </div>
+  </div>
 
   <script type="module" src="main.js"></script>
 </body>

@@ -148,6 +148,111 @@ do frontend que conhece o objeto global do Wails. A regra existia no
 | `transcript.final recarrega o histórico quando a aba está visível` / `…não recarrega o histórico oculto` | nenhuma consulta ao banco por ditado quando ninguém está vendo |
 | `protocolo incompatível para a UI com erro` | divergência de `protocolVersion` **para** a UI em vez de desenhar telas que ela não entende (regra 3 do `frontend/README.md`) |
 | `falha no ListHistory mostra o erro em vez de tela vazia` | erro do backend vira mensagem, não tela em branco |
+| `a janela abre no Início` / `o Início mostra o que está pronto, e com que estado` | a tela de chegada responde "dá para ditar agora?" sem o usuário abrir nada; cada item de prontidão tem um `data-nivel`, que é o que comanda a cor do trilho |
+| `o Início põe o atalho no centro, em teclas` | o atalho **é** a interface do app; vem do backend como `ctrl+alt+space`, e mostrar isso cru obrigaria o usuário a traduzir |
+| `sem modelo pronto o Início diz o que falta` / `…leva para Modelos` | um aviso sem saída obriga o usuário a procurar sozinho onde resolver |
+| `sem atalho o Início avisa e desabilita o teste` | sem combinação registrada não há o que testar, e um botão que não faz nada é pior que botão nenhum |
+| `o cabeçalho descreve a aba aberta` | título e subtítulo acompanham a tela |
+| `quadro de níveis sem cronômetro não escreve NaN` | encontrado **ao gerar as imagens**: um quadro sem `elapsedMs` escrevia `NaN s` no pop-up |
+
+Dois destes nasceram de defeitos que o redesenho expôs, e vale registrar como:
+
+- **a navegação não travava.** O `protocolo incompatível` só afirmava que
+  nenhuma aba tinha sido *montada*. Quando o arcabouço passou a clicar numa aba
+  depois do boot, o teste reprovou: `iniciar()` parava, mas os botões já estavam
+  ligados, e um clique montava exatamente as telas que a janela acabara de
+  declarar que não entende. O teste hoje confere as duas coisas — nada montado
+  **e** a navegação desabilitada.
+- **`NaN s` no pop-up.** Apareceu numa imagem gerada com um quadro de níveis
+  sem `elapsedMs`. O contrato de `uibridge` diz que o campo existe, mas esta é a
+  janela que abre por cima do trabalho do usuário: ela não pode mostrar lixo por
+  causa de um quadro torto.
+
+### Animação da lua
+
+O movimento da lua no pop-up **é dado**, não enfeite: ele vem do `rms` que o
+backend manda em `audio.levels`. Isso o torna testável — e exige que seja,
+porque ninguém abre um app para conferir se um ícone ainda se mexe.
+
+| Teste | O que prova |
+|---|---|
+| `a lua segue o nível da voz` | `--voz` sai do repouso quando chega nível; é o que liga o desenho ao microfone |
+| `silêncio devolve a lua ao repouso` | sair de `recording` zera o alvo — sem isso a escala congelaria no último valor e a lua ficaria grande para sempre |
+| `transcript.final dispara o pop e a classe sai sozinha` | a classe **sai** no fim: grudada, o segundo ditado não animaria |
+| `quem pediu menos movimento não recebe nenhum` | `prefers-reduced-motion` desliga também o que o JS escreve |
+
+O último merece destaque: a regra de `prefers-reduced-motion` em `base.css`
+cobre as animações **CSS**, mas não cobre uma propriedade que o JS escreve 60
+vezes por segundo — que é justamente a que move a lua durante a fala. Sem a
+verificação explícita em `overlay.js`, o ajuste de acessibilidade silenciaria
+tudo menos a animação mais insistente do app.
+
+E um defeito que o teste pegou na primeira rodada: a remoção da classe `pop`
+usava `{ once: true }` **junto** com um filtro pelo nome da animação. São duas
+animações sob a mesma classe (a da lua, 420 ms, e a do anel, 520 ms); a
+primeira a terminar consumia o ouvinte, o filtro rejeitava, e a classe ficava
+grudada para sempre — o segundo ditado não animaria.
+
+### Microinterações
+
+Duas animações do sistema, definidas uma vez em `shared/base.css` e usadas
+pelas duas janelas — `pop` (entrada e interação, 250 ms com overshoot) e
+`flutuar` (levitação contínua, 4 s). Definir cada uma no CSS da sua janela
+faria as duas saírem de sincronia no primeiro ajuste de duração.
+
+| Teste | O que prova |
+|---|---|
+O vocabulário do movimento, igual nas duas janelas:
+
+| estado | a lua |
+|---|---|
+| nada acontecendo | **parada** |
+| a pessoa falando, ou o motor transcrevendo | **levitando** |
+| terminou | **pop**, e volta a parar |
+
+Movimento significa atividade. Levitar no ocioso diria o contrário — que algo
+acontece quando não acontece nada — e tiraria do gesto o único trabalho que ele
+tem. E sem o repouso o `pop` perde o contraste: ele só avisa que terminou
+porque o que vem depois é a quietude.
+
+| Teste | O que prova |
+|---|---|
+| `o cartão entra com a animação elástica ao gravar` | o pop-up **chega** em vez de surgir pronto por cima do trabalho; a classe sai sozinha, senão a gravação seguinte não animaria |
+| `transcript.final dispara o pop e a classe sai sozinha` | o gesto do fim (`estalo`) **não** é o da entrada (`pop`): a entrada começa em `opacity 0` porque o elemento está chegando, e a lua já está na tela — começar do zero a faria piscar |
+| `os anéis do pop cabem dentro do cartão` | o cartão tem `overflow: hidden`; um anel maior que a folga é cortado e metade do gesto some. A primeira versão ia a 2,1× — 109 px de diâmetro contra 16 px de folga |
+| `a transcrição entra junto com o pop` | o texto é o **resultado** do ciclo, a lua só anuncia; trocá-lo sem transição ao lado de um gesto elaborado deixa o olho no lugar errado |
+| `a lua levita enquanto a pessoa fala` | ciclo, curva e repetição conferidos no estilo computado, não no arquivo |
+| `a lua continua levitando enquanto transcreve` | o motor trabalhando ainda é "algo acontecendo"; o usuário precisa saber que não travou |
+| `parado, a lua não se mexe` | no ocioso, e de volta ao ocioso depois de colar |
+| `as duas luas levitam fora de fase` | dois objetos em uníssono leem como um bloco deslizando |
+| `a lua do Início também dá o pop ao terminar` | o mesmo gesto para o mesmo evento nas duas janelas |
+
+Dois detalhes que custaram uma rodada de CI local, e que valem como aviso para
+quem for testar animação:
+
+- **`getBoundingClientRect` vem já escalado** pela animação em curso, enquanto
+  `transform-origin` é medido no espaço **não** transformado. Comparar os dois
+  reprovava um cartão perfeitamente centrado, só porque a medição caiu no
+  quadro em que ele estava a 1,12. O certo é `offsetWidth`/`offsetHeight`;
+- **afirmar pixels é afirmar o viewport.** A primeira versão do teste cravou o
+  centro em `220px`, supondo a largura real do pop-up; o arcabouço abre a
+  página em 1280. A afirmação certa é o invariante — a origem é metade do
+  tamanho do próprio elemento — e não o número que ele tem hoje.
+
+### Aparência: revisão humana, não teste de pixel
+
+Não há comparação de screenshot, e é uma decisão ([ADR-010](DECISOES.md)): um
+teste de pixel quebraria a cada ajuste de CSS sem apontar defeito real. O que
+falta quando não há teste de pixel não é a comparação — é **olhar**:
+
+```bash
+node scripts/screenshot-ui.mjs
+```
+
+Dez telas em `docs/telas/`, nos dois temas, geradas pelo **mesmo arcabouço**
+dos testes (`scripts/ui-harness.mjs`): mesmo backend falso, mesmos dados. Se as
+imagens viessem de uma montagem própria, mostrariam um app diferente do que os
+testes verificam, e a revisão visual deixaria de valer como revisão.
 | `erro de validação do backend aparece na barra de status` | o texto exibido é o que o backend mandou, em pt-BR (regra 5) |
 
 **Não há comparação de screenshot.** Um teste de pixel quebraria a cada ajuste

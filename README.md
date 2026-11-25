@@ -8,9 +8,23 @@ IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 > plataforma (captura de áudio, Win32, supervisor do whisper-server) estão com o
 > contrato pronto e o corpo pendente — veja [o que já funciona](#o-que-já-funciona).
 
-<!-- Espaço para o GIF de demonstração
-![Demonstração](docs/demo.gif)
--->
+<p align="center">
+  <img src="docs/telas/01-inicio.png" alt="Janela principal do lunna-speak" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/telas/09-popup-ouvindo.png" alt="Pop-up do atalho enquanto grava" width="440">
+</p>
+
+<p align="center">
+  <em>O pop-up aparece por cima de qualquer janela <strong>sem roubar o foco</strong> — é o que
+  permite ao <code>Ctrl+V</code> entregar o texto no app certo. Ver
+  <a href="docs/RISCOS.md">R-01</a>.</em>
+</p>
+
+As imagens acima saem do app de verdade, pelo mesmo backend falso que os testes
+de interface usam (`node scripts/screenshot-ui.mjs`). As outras telas estão em
+[`docs/telas/`](docs/telas).
 
 ## Como funciona
 
@@ -33,6 +47,7 @@ IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 | Entrega do texto | clipboard + `SendInput(Ctrl+V)` + restauração | [ADR-004](docs/DECISOES.md#adr-004--clipboard--ctrlv-em-vez-de-digitar-tecla-a-tecla) |
 | Persistência | SQLite sem cgo, SQL puro, migrations versionadas | [ADR-005](docs/DECISOES.md#adr-005--sqlite-sem-cgo-sql-puro-e-migrations-versionadas) |
 | Atalho global | `RegisterHotKey` + `GetAsyncKeyState` para o release | [ADR-008](docs/DECISOES.md#adr-008--push-to-talk-por-polling-e-não-por-hook-de-teclado) |
+| Interface | HTML/CSS/JS puros, tokens CSS próprios, sem build step | [ADR-010](docs/DECISOES.md#adr-010--identidade-visual-própria-em-tokens-css-sem-framework-nem-fonte-embutida) |
 
 Dependências do módulo: `golang.org/x/sys` e `modernc.org/sqlite`. Nada mais.
 
@@ -40,7 +55,7 @@ Dependências do módulo: `golang.org/x/sys` e `modernc.org/sqlite`. Nada mais.
 
 Comece por [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (camadas, diagramas,
 máquina de estados, contrato de eventos, concorrência) e
-[`docs/DECISOES.md`](docs/DECISOES.md) (9 ADRs com alternativas e trade-offs).
+[`docs/DECISOES.md`](docs/DECISOES.md) (10 ADRs com alternativas e trade-offs).
 O índice completo está em [`docs/README.md`](docs/README.md).
 
 ## Compilar

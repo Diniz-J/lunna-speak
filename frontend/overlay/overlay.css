@@ -1,26 +1,314 @@
 /*
-  O pop-up é desenhado em uma janela sem borda e translúcida; o fundo da página
-  precisa ser transparente para que só o cartão apareça.
-*/
-body.overlay { background: transparent; overflow: hidden; user-select: none; }
+  Pop-up do atalho.
 
-.overlay-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 4px;
-  border-radius: 14px;
-  background: rgba(16, 18, 24, 0.92);
-  border: 1px solid #2a2e37;
+  Desenhado em uma janela sem borda e translúcida: o fundo da PÁGINA precisa
+  ser transparente para que só o cartão apareça, e a margem em volta do cartão
+  é o que dá espaço para a sombra — sem ela a sombra seria cortada na borda da
+  janela.
+
+  O pop-up aparece por cima do trabalho do usuário várias vezes por dia. Isso
+  impõe duas regras ao visual:
+
+    1. nada pisca nem se move sem significar algo. A única animação é a onda,
+       que é dado (o nível do microfone), e o pulso da pílula enquanto grava;
+    2. ele tem de ser legível sobre QUALQUER fundo — um editor claro, um
+       terminal preto, um vídeo. Daí o fundo opaco do cartão e a borda clara,
+       em vez de um vidro translúcido que some sobre conteúdo claro.
+*/
+body.overlay {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  /* cursor: default mesmo sem nada clicável: com WS_EX_TRANSPARENT o cursor
+     vem da janela de baixo, mas em um navegador comum (os testes) o texto
+     mostraria o cursor de seleção e daria a impressão de ser selecionável. */
+  cursor: default;
 }
 
-.indicator { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-.indicator[data-state="recording"]    { background: var(--danger); }
-.indicator[data-state="transcribing"] { background: var(--accent); }
-.indicator[data-state="injecting"]    { background: var(--ok); }
+.overlay-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 6px;
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--sombra-alta);
+  overflow: hidden;
+}
 
-.overlay-text  { margin: 0; font-size: 13px; max-width: 420px; }
-.overlay-timer { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* O céu, como no cartão da tela inicial: é o que amarra as duas janelas como
+   o mesmo produto quando aparecem lado a lado. Em gradientes radiais, sem
+   imagem e sem um elemento por estrela -- decoração não merece DOM, e aqui
+   também não poderia tê-lo (R-01: nada focável). */
+.overlay-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .45;
+  background-image:
+    radial-gradient(1.3px 1.3px at 16% 28%, var(--fg-subtle), transparent),
+    radial-gradient(1.5px 1.5px at 38% 72%, var(--accent), transparent),
+    radial-gradient(1.1px 1.1px at 63% 18%, var(--fg-subtle), transparent),
+    radial-gradient(1.4px 1.4px at 86% 58%, var(--fg-subtle), transparent),
+    radial-gradient(1.2px 1.2px at 74% 86%, var(--fg-subtle), transparent);
+}
 
-#waveform { display: block; }
+.overlay-arte, .overlay-corpo { position: relative; }
+
+/* --- a lua --- */
+/*
+  Solta, sem moldura. A versão anterior a punha numa caixa quadrada com fundo e
+  borda, e era a assinatura visual de outro app -- aqui a lua é a marca, e marca
+  não mora em caixa. Sem a moldura ela também cresce de graça: 52px contra 46.
+*/
+.overlay-arte {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 96px;
+}
+/*
+  A LUA REAGE À VOZ.
+
+  `--voz` vai de 0 a 1 e é escrita por overlay.js a cada quadro, a partir do
+  rms que o backend manda. Não é enfeite com cronômetro: o movimento é o DADO,
+  e some quando não há som -- o que também faz dele um teste de microfone
+  gratuito. Se o usuário fala e a lua não se mexe, o problema é o microfone, e
+  ele descobre isso sem abrir nada.
+
+  Sem transição: o JS escreve 60 vezes por segundo e já suaviza o valor antes
+  de escrever. Uma transição por cima brigaria com a suavização e atrasaria a
+  resposta justamente no ataque da voz, que é a parte que se nota.
+*/
+.overlay-arte .marca-icone {
+  width: 52px;
+  height: 52px;
+  transform: scale(calc(1 + var(--voz, 0) * 0.17));
+  filter: drop-shadow(0 0 calc(14px + var(--voz, 0) * 20px) var(--accent-soft));
+}
+
+/*
+  O "POP" DO FIM: a transcrição chegou.
+
+  Este não é o mesmo gesto da ENTRADA, e a diferença é proposital. A entrada
+  (`pop`, em shared/base.css) começa em opacity 0 porque o elemento está
+  CHEGANDO. Aqui a lua já está na tela: começar do zero a faz piscar, e um
+  piscar lê como falha de desenho, não como comemoração.
+
+  O gesto tem três tempos, que é o que separa um "estalo" de um zoom:
+
+    1. ANTECIPAÇÃO (16%) -- recua para 0,92. É o movimento contrário que dá
+       peso ao que vem depois; sem ele a lua só incha;
+    2. ESTOURO (46%) -- vai a 1,18 e o brilho abre junto, do --accent-soft ao
+       --accent-line. Luz e escala no mesmo quadro, não em sequência;
+    3. ASSENTAMENTO (70% e 86%) -- passa de 1 para baixo, volta por cima e
+       para. Duas oscilações decrescentes, que é como uma massa com mola
+       realmente para.
+
+  440ms, e não os 250ms da entrada: a entrada é um aviso de que algo apareceu,
+  isto é a recompensa do ciclo inteiro. Cortar aqui economiza um tempo que
+  ninguém está esperando.
+*/
+.overlay-card.pop .marca-icone {
+  animation: estalo 440ms cubic-bezier(.3, .72, .36, 1) both;
+  transform-origin: center;
+}
+
+@keyframes estalo {
+  0%   { transform: scale(1);     filter: drop-shadow(0 0 14px var(--accent-soft)); }
+  16%  { transform: scale(.92);   filter: drop-shadow(0 0 10px var(--accent-soft)); }
+  46%  { transform: scale(1.18);  filter: drop-shadow(0 0 34px var(--accent-line)); }
+  70%  { transform: scale(.975);  filter: drop-shadow(0 0 20px var(--accent-soft)); }
+  86%  { transform: scale(1.014); }
+  100% { transform: scale(1);     filter: drop-shadow(0 0 14px var(--accent-soft)); }
+}
+
+/* O anel. Em ::after da arte para não precisar de mais um elemento -- no
+   pop-up, NADA pode ser focável (R-01), e um elemento a menos é um risco a
+   menos de alguém o tornar interativo depois. */
+.overlay-arte::after,
+.overlay-arte::before {
+  content: "";
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+/* O segundo anel é mais fino: ele é o eco do primeiro, não um gêmeo. */
+.overlay-arte::before { border-width: 1px; }
+/*
+  OS ANÉIS -- a onda que sai da lua.
+
+  São DOIS, defasados, e isso é o que faz a coisa parecer uma onda em vez de
+  um círculo crescendo: o segundo sai quando o primeiro já está sumindo, e o
+  olho junta os dois num movimento só.
+
+  O LIMITE DE 1,78x É GEOMETRIA, NÃO GOSTO. A coluna da arte tem 62px e o
+  cartão tem `overflow: hidden` com 16px de padding: um anel maior que isso é
+  CORTADO na borda esquerda. A versão anterior ia a 2,1x -- 109px de diâmetro
+  contra 16px de folga -- e metade do gesto desaparecia sem que nada no código
+  indicasse por quê. Em 1,78x (93px) ele cabe inteiro.
+
+  Começam um pouco MENORES que a lua (0,86 e 0,8) para parecerem sair de
+  dentro dela, e não de uma borda que já estava ali.
+*/
+.overlay-card.pop .overlay-arte::after { animation: anel 520ms cubic-bezier(.16, .8, .3, 1) both; }
+.overlay-card.pop .overlay-arte::before { animation: anel 520ms cubic-bezier(.16, .8, .3, 1) 110ms both; }
+
+@keyframes anel {
+  0%   { opacity: 0;   transform: scale(.86); }
+  18%  { opacity: .6; }
+  100% { opacity: 0;   transform: scale(1.78); }
+}
+
+/*
+  A TRANSCRIÇÃO TAMBÉM ENTRA.
+
+  É ela o resultado do ciclo -- a lua só anuncia. Trocar o texto sem transição
+  enquanto a lua faz um gesto elaborado ao lado deixa o olho no lugar errado.
+  Subir 7px e aparecer, com um atraso pequeno, põe os dois no mesmo compasso.
+
+  `both` para o texto não piscar no estado final antes de a animação começar.
+*/
+.overlay-card.pop .overlay-text { animation: entrar-texto 340ms ease-out 70ms both; }
+
+@keyframes entrar-texto {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/*
+  A ENTRADA DO CARTÃO.
+
+  O pop-up aparece por cima do trabalho do usuário, e surgir pronto, do nada,
+  é o que faz uma janela flutuante parecer um susto. Com a entrada elástica ele
+  "chega".
+
+  Isto é disparado por JS (overlay.js, ao entrar em recording) e não por uma
+  animação de montagem do CSS: a janela Win32 é MOSTRADA e OCULTADA, o
+  documento nunca é remontado, então não há evento de montagem para o CSS
+  pegar.
+
+  transform-origin no centro, e não na borda de onde a janela nasce: a posição
+  do pop-up é configurável (ui.overlay.position -- canto, centro, perto do
+  cursor), então qualquer origem fixa estaria errada em três das quatro
+  posições.
+*/
+.overlay-card.entrando {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  transform-origin: center;
+}
+
+/*
+  A LEVITAÇÃO: a lua sobe enquanto o ciclo está acontecendo.
+
+  O VOCABULÁRIO É ESTE, e vale para as duas janelas:
+
+    parado     → nada está acontecendo
+    levitando  → a pessoa está falando, ou o motor está transcrevendo
+    pop        → terminou; e volta a ficar parado
+
+  Movimento significa atividade. Levitar no ocioso diria o contrário -- que
+  algo acontece quando não acontece nada -- e tiraria do gesto o único
+  trabalho que ele tem.
+
+  Fica no CONTÊINER e não na lua: a lua já usa `transform` para a escala da
+  voz, e duas regras disputando a mesma propriedade fariam uma anular a outra.
+  No contêiner o translateY compõe com a escala de dentro, então durante a fala
+  a lua sobe E pulsa com a voz ao mesmo tempo.
+
+  O atraso difere do da janela principal para as duas não levitarem em
+  uníssono quando estão visíveis ao mesmo tempo.
+*/
+.overlay-card[data-state="recording"] .overlay-arte,
+.overlay-card[data-state="transcribing"] .overlay-arte {
+  --atraso-flutuar: -1.3s;
+  animation: flutuar 4s ease-in-out infinite;
+  animation-delay: var(--atraso-flutuar);
+}
+
+/* A lua fica na cor da marca em todos os estados normais, e so vira vermelha
+   no erro.
+   
+   A versao anterior pintava a lua de vermelho ao gravar, e era ambigua: na
+   onda, vermelho ja significa CLIPPING (o microfone saturou). Duas coisas
+   diferentes com a mesma cor na mesma janela de 440px. Quem carrega o estado
+   aqui e a pilula, que diz a cor E a palavra. */
+.overlay-card[data-state="error"] .marca-icone { color: var(--danger); }
+
+/* --- corpo --- */
+/*
+  A altura do corpo é a altura ÚTIL da janela, e a conta tem de fechar: a
+  janela tem 132px (overlay.tamanhoPadrao), menos 6px de margem de cada lado
+  para a sombra e 12px de padding em cima e embaixo = 96px.
+
+  Fechar essa conta não é preciosismo. A janela tem altura FIXA, vinda do Win32:
+  o que não couber não gera barra de rolagem, simplesmente some -- e foi o que
+  aconteceu com a frase de estado quando o corpo ficou em 84px.
+*/
+.overlay-corpo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  height: 96px;
+}
+
+.overlay-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.overlay-timer {
+  font-size: var(--t-xs);
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 34px de onda: pílula (22) + onda (34) + texto (~21) + 2 intervalos (10)
+   = 87, dentro dos 96 úteis, com folga para o texto em duas linhas. */
+#waveform {
+  display: block;
+  width: 320px;
+  height: 34px;
+}
+
+/* Fora de 'recording' nao chegam niveis e o canvas fica limpo. Escondido em
+   vez de vazio: 38px de nada no meio do cartao empurram a transcricao para o
+   rodape e fazem o pop-up parecer quebrado justamente no momento em que o
+   usuario esta lendo o resultado. */
+.overlay-card:not([data-state="recording"]) #waveform { display: none; }
+
+.overlay-text {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+  /* Duas linhas no máximo: a janela tem altura fixa, e um texto longo empurraria
+     o resto para fora em vez de ser cortado de forma visível. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* A transcrição final não é um rótulo de estado: muda o peso para o usuário
+   perceber que agora está lendo o que ele falou. */
+.overlay-card[data-state="injecting"] .overlay-text,
+.overlay-card.tem-texto .overlay-text {
+  font-weight: 500;
+  color: var(--fg);
+}

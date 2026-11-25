@@ -1,14 +1,125 @@
-/* Tokens compartilhados pelas duas janelas. */
+/*
+  Sistema de design do lunna-speak.
+  ---------------------------------------------------------------------------
+  Este arquivo e a UNICA fonte das cores, espacamentos e formas. As duas
+  janelas (principal e pop-up) leem daqui, e nada abaixo deste arquivo deve
+  escrever um valor de cor literal -- trocar a paleta inteira tem de ser uma
+  edicao so, neste bloco.
+
+  POR QUE UMA IDENTIDADE PROPRIA, e nao um tema generico de editor: o app
+  aparece na frente do usuario em dois momentos muito diferentes -- a janela de
+  configuracao, que ele abre de vez em quando, e o pop-up, que surge por cima
+  do trabalho dele varias vezes por dia. Os dois precisam ser reconheciveis
+  como a mesma coisa em um relance, e um cinza de template nao faz isso.
+
+  A direcao e lunar, pelo nome: fundo de noite, acento de luar frio. As cores
+  de estado (ok, atencao, erro) sao quentes de proposito, para destacarem do
+  fundo frio -- e so elas tem permissao de chamar atencao.
+*/
+
 :root {
-  color-scheme: light dark;
-  --bg: #0f1115;
-  --fg: #e8eaed;
-  --muted: #9aa0a6;
-  --accent: #6ea8fe;
-  --danger: #ff6b6b;
-  --ok: #51cf66;
-  --radius: 10px;
-  --font: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  color-scheme: dark;
+
+  /* --- superficies, do mais fundo ao mais alto --- */
+  --bg: #0b0d14;
+  --surface: #12151f;
+  --surface-2: #181c28;
+  --surface-3: #1f2433;
+  --border: #232838;
+  --border-strong: #363d52;
+
+  /* --- texto, do mais forte ao mais apagado --- */
+  --fg: #e7eaf4;
+  --fg-muted: #98a0b6;
+  --fg-subtle: #6a7187;
+
+  /* --- acento: o luar --- */
+  --accent: #7c9cff;
+  --accent-strong: #5f81f0;
+  --accent-contrast: #0b0d14;
+  --accent-soft: rgb(124 156 255 / 14%);
+  --accent-line: rgb(124 156 255 / 32%);
+
+  /* --- estados. Quentes de proposito, para saltarem do fundo frio. --- */
+  --ok: #4ade80;
+  --ok-soft: rgb(74 222 128 / 14%);
+  --warn: #fbbf24;
+  --warn-soft: rgb(251 191 36 / 14%);
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 14%);
+
+  /* --- forma --- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-full: 999px;
+
+  --sombra: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 22%);
+  --sombra-alta: 0 2px 4px rgb(0 0 0 / 35%), 0 16px 48px rgb(0 0 0 / 40%);
+
+  /* Brilho de luar: um halo frio no topo da janela. E a unica decoracao
+     puramente estetica do app, e fica em um token para poder sumir de uma vez
+     se um dia atrapalhar a leitura. */
+  --luar: radial-gradient(1100px 420px at 18% -22%, rgb(124 156 255 / 11%), transparent 62%);
+
+  /* --- tipografia --- */
+  /* Segoe UI Variable primeiro: e a fonte do Windows 11 e deixa o app parecer
+     nativo. O app e so Windows (ADR-001), entao nao ha nada a ganhar em
+     embutir uma fonte de 300 KB no binario para fugir dela. */
+  --font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI",
+    ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "Consolas", monospace;
+
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 20px;
+  --t-2xl: 26px;
+}
+
+/*
+  Tema claro. Vem de prefers-color-scheme E de um atributo explicito, porque o
+  WebView2 nem sempre herda a preferencia do sistema -- e porque a tela de
+  configuracoes vai poder oferecer a escolha sem que isso exija mexer no CSS.
+*/
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { color-scheme: light; }
+}
+
+:root[data-theme="light"],
+:root:not([data-theme="dark"]):where(.tema-claro) { color-scheme: light; }
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f5f6fb;
+    --surface: #ffffff;
+    --surface-2: #f0f2f9;
+    --surface-3: #e7eaf4;
+    --border: #e0e4f0;
+    --border-strong: #c6cde0;
+
+    --fg: #141826;
+    --fg-muted: #576079;
+    --fg-subtle: #828aa0;
+
+    --accent: #4f6ef7;
+    --accent-strong: #3b5ae8;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgb(79 110 247 / 10%);
+    --accent-line: rgb(79 110 247 / 28%);
+
+    --ok: #16a34a;
+    --ok-soft: rgb(22 163 74 / 10%);
+    --warn: #b45309;
+    --warn-soft: rgb(180 83 9 / 10%);
+    --danger: #dc2626;
+    --danger-soft: rgb(220 38 38 / 10%);
+
+    --sombra: 0 1px 2px rgb(16 24 48 / 6%), 0 8px 24px rgb(16 24 48 / 8%);
+    --sombra-alta: 0 2px 4px rgb(16 24 48 / 8%), 0 16px 48px rgb(16 24 48 / 14%);
+    --luar: radial-gradient(1100px 420px at 18% -22%, rgb(79 110 247 / 8%), transparent 62%);
+  }
 }
 
 * { box-sizing: border-box; }
@@ -16,27 +127,165 @@
 body {
   margin: 0;
   font-family: var(--font);
+  font-size: var(--t-md);
+  line-height: 1.5;
   background: var(--bg);
   color: var(--fg);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* A janela principal e uma coluna de altura cheia: cabecalho e abas em cima,
-   conteudo rolando no meio, rodape colado embaixo. Sem isto o rodape sobe e
-   fica no meio da tela quando ha pouco conteudo. */
-body.janela {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
+/* O foco e desenhado por nos, com a cor do acento: o anel padrao do Chromium
+   some no fundo escuro. :focus-visible e nao :focus para o anel nao aparecer
+   em clique de mouse. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
 }
-body.janela main { flex: 1; overflow-y: auto; }
 
+/* Barra de rolagem discreta: a padrao do Windows e larga e clara demais para
+   uma janela escura desse tamanho. */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+
+/* ------------------------------------------------------------------------
+   Pilulas de estado.
+   Compartilhadas pelas duas janelas: o mesmo estado tem de ter a mesma cor no
+   pop-up e na janela, senao o usuario aprende duas linguagens.
+   ------------------------------------------------------------------------ */
 .pill {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--muted);
-  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-sm);
+  font-weight: 500;
+  line-height: 1;
+  padding: 5px 10px 5px 8px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  white-space: nowrap;
 }
-.pill[data-state="recording"]    { border-color: var(--danger); color: var(--danger); }
-.pill[data-state="transcribing"] { border-color: var(--accent); color: var(--accent); }
-.pill[data-state="idle"]         { border-color: var(--ok);     color: var(--ok); }
+
+/* O ponto antes do texto. Em ::before para a pilula continuar sendo um
+   elemento so -- quem escreve o texto usa textContent e nao precisa saber
+   que ha um marcador. */
+.pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentcolor;
+  flex: none;
+}
+
+.pill[data-state="idle"]         { color: var(--ok);     border-color: var(--ok-soft);     background: var(--ok-soft); }
+.pill[data-state="recording"]    { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+.pill[data-state="transcribing"] { color: var(--warn);   border-color: var(--warn-soft);   background: var(--warn-soft); }
+.pill[data-state="injecting"]    { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.pill[data-state="error"]        { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+
+.pill.ok     { color: var(--ok);     border-color: var(--ok-soft);     background: var(--ok-soft); }
+.pill.aviso  { color: var(--warn);   border-color: var(--warn-soft);   background: var(--warn-soft); }
+.pill.erro   { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+.pill.neutra { color: var(--fg-subtle); }
+
+/* A pilula de gravando pulsa: e o unico estado em que o usuario esta sendo
+   ouvido, e ele precisa saber disso sem ler. */
+.pill[data-state="recording"]::before { animation: pulso 1.4s ease-in-out infinite; }
+
+@keyframes pulso {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: .45; transform: scale(.82); }
+}
+
+/* Quem pediu menos movimento no sistema nao recebe nenhum. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+}
+
+/* ------------------------------------------------------------------------
+   Microinterações.
+
+   As duas animações abaixo são do SISTEMA, não de uma tela: as duas janelas as
+   usam, e por isso moram aqui junto dos tokens. Definir cada uma no CSS da sua
+   janela faria o pop-up e a janela principal saírem de sincronia no primeiro
+   ajuste de duração.
+   ------------------------------------------------------------------------ */
+
+/*
+  POP — entrada e interação.
+
+  Escala elástica com overshoot: entra pequeno e transparente, passa do alvo e
+  assenta. Os 112% aos 70% do tempo somados à curva (que já tem overshoot no
+  terceiro ponto, 1.56) são o que dá o "estalo" -- uma curva sem overshoot
+  sobre os mesmos quadros daria um zoom, não um pop.
+
+  250ms é curto de propósito: é um aviso, não uma transição de tela. Acima de
+  ~300ms o olho lê como "a interface está lenta" em vez de "aconteceu algo".
+*/
+@keyframes pop {
+  0%   { transform: scale(.85); opacity: 0; }
+  70%  { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.pop-entrada {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  /* transform-origin no centro: a marca é circular e cresce no lugar. Onde a
+     origem precisar ser outra, quem usa sobrescreve -- ver .overlay-card. */
+  transform-origin: center;
+}
+
+/*
+  FLUTUAR — estado ocioso.
+
+  Levitação contínua no eixo Y, 8px, 4s, ease-in-out. A curva importa mais que
+  os números: `linear` faria o elemento bater no topo e inverter de repente, e
+  é exatamente nas inversões que o olho percebe que aquilo é uma animação em
+  loop em vez de algo vivo.
+
+  O ATRASO É PARAMETRIZADO (--atraso-flutuar) porque dois elementos flutuando
+  em uníssono leem como um bloco deslizando, não como dois objetos. Cada lugar
+  que usa isto escolhe uma fase diferente.
+*/
+@keyframes flutuar {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8px); }
+}
+
+.flutua {
+  animation: flutuar 4s ease-in-out infinite;
+  animation-delay: var(--atraso-flutuar, 0s);
+}
+
+/* ------------------------------------------------------------------------
+   A marca.
+   Um crescente com um brilho: lunna. Desenhada em SVG inline (ver
+   shared/icons.js) para nao depender de arquivo nem de fonte de icone, o que
+   em um app offline seria um arquivo a mais para faltar.
+   ------------------------------------------------------------------------ */
+.marca-icone {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: var(--accent);
+  filter: drop-shadow(0 0 10px var(--accent-soft));
+}
+
+.icone {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke: currentcolor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -407,3 +407,107 @@ exige disciplina: o stub precisa implementar a mesma interface (garantido por
 `var _ ports.X = (*T)(nil)` nos dois arquivos). Em troca, `go build ./...`,
 `go vet ./...` e `go test ./...` rodam em Linux, e o ciclo completo de ditado
 tem teste de integração com fakes — sem Windows, sem whisper-server, sem SQLite.
+
+## ADR-010 — Identidade visual própria, em tokens CSS, sem framework nem fonte embutida
+
+**Contexto.** A interface funcionava e era feia: abas genéricas, um azul de
+template, tipografia do sistema sem escolha nenhuma e linhas de largura cheia
+desperdiçando uma janela de 980 px. Isso não é só gosto. O app aparece para o
+usuário em dois lugares muito diferentes — a janela de configuração, aberta de
+vez em quando, e o pop-up, que surge por cima do trabalho dele várias vezes por
+dia — e os dois precisam ser reconhecíveis como a mesma coisa num relance.
+
+**Decisão.** Um sistema de design mínimo, em três partes:
+
+1. **`frontend/shared/base.css` é a única fonte de cor, forma e tipografia.**
+   Tudo em custom properties no `:root`, com o tema claro redefinido sob
+   `prefers-color-scheme` e sob um `data-theme` explícito. Nenhum arquivo
+   abaixo dele escreve um literal de cor — trocar a paleta inteira é uma edição
+   só. O `overlay.js` lê `--accent` e `--danger` com `getComputedStyle` para
+   pintar o canvas da onda, em vez de repetir o hexadecimal.
+2. **Ícones em SVG inline** (`frontend/shared/icons.js`), criados com
+   `createElementNS`.
+3. **A fonte é a do sistema:** `Segoe UI Variable` primeiro.
+
+A direção visual é lunar, pelo nome do produto: fundo de noite, acento de luar
+frio, e as cores de estado (ok, atenção, erro) quentes de propósito, para serem
+as únicas coisas que chamam atenção.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Tailwind, Bootstrap ou outro framework CSS | exigiria build step, que o ADR-001 descartou; e o peso do framework é o oposto do que um app offline de 2 telas precisa |
+| Embutir uma fonte (Inter, Nunito) no binário | +300 KB para fugir de uma fonte que o Windows 11 já tem e que faz o app parecer nativo. O app é só-Windows (ADR-001): não há plataforma onde a fonte do sistema falte |
+| Fonte de ícones ou arquivos `.svg` soltos | mais um arquivo para faltar no `embed`, mais um pedido ao servidor de assets do pop-up, e `<img src>` não herda `currentColor` — que é o que faz o ícone acender junto com a aba ativa |
+| `innerHTML` para injetar o SVG | a regra do frontend é que nada entra no DOM por string. Abrir a exceção para o que é nosso abre o caminho para passar dado do backend por ali depois; `createElementNS` custa três linhas e fecha a porta |
+| Só tema escuro | o WebView2 nem sempre herda a preferência do sistema, e um pop-up claro sobre um editor claro é o caso comum de quem trabalha de dia |
+
+**Trade-offs.** Um sistema próprio significa que ninguém mais o conhece: não há
+documentação externa nem exemplos prontos, e cada componente novo é trabalho
+manual. É o preço de não ter build step. Em troca, o CSS inteiro das duas
+janelas cabe em ~700 linhas legíveis, não há dependência de runtime, e o
+`shared/base.css` serve de documentação da paleta para quem chegar depois.
+
+Vale registrar o que esta decisão **não** cobre: aparência não tem teste
+automatizado. Os testes de UI cobrem comportamento, e um teste de pixel
+quebraria a cada ajuste de CSS sem apontar defeito real. O que existe no lugar
+é `scripts/screenshot-ui.mjs`, que gera as imagens das telas para revisão
+humana e para o README.
+
+### Nota: a primeira versão era decalque, e o que mudou
+
+A primeira tentativa desta identidade copiou a tela de um app de referência
+(`Arara-voice`) perto demais. Não era só semelhança de estilo — eram a mesma
+estrutura, a mesma anatomia de cartão, os mesmos títulos de seção e **frases
+inteiras**: a assinatura da barra lateral, a saudação por hora do dia, o
+subtítulo de uma linha, `Pronto para ditar`, o rótulo `ATALHO` e o cabeçalho
+`Configuração` acima de uma grade 2×2 de cartões.
+
+Vale ficar registrado porque o erro tem um nome: eu olhei a tela pronta deles
+e reproduzi, em vez de perguntar o que o **lunna-speak** é e deixar o desenho
+sair daí.
+
+O que o lunna-speak é, e que o desenho agora reflete: **a interface do app é o
+atalho**, não a janela. Você segura, fala, solta; a janela existe para conferir
+o que saiu. Daí:
+
+| Era (emprestado) | É (nosso) |
+|---|---|
+| saudação por hora do dia como título | `Segure, fale, solte.` — o produto em três palavras |
+| arte à esquerda, texto à direita, atalho num rótulo pequeno | composição centrada, **o atalho em teclas grandes no meio da tela** |
+| grade de cartões com caixa de ícone e pílula à direita | trilho de estado na borda, rótulo pequeno em cima, valor grande embaixo |
+| `Configuração`, com Modelo/Microfone/Aceleração/Histórico | `Prontidão`, com Modelo/Microfone/**Motor**/Histórico — o motor é o `whisper-server` como processo filho (ADR-002), que é arquitetura nossa |
+| mascote dentro de uma caixa quadrada, no pop-up | a lua solta, sobre um campo de estrelas em CSS |
+| tagline citando a do outro app | `nada sai desta máquina` — a promessa do produto |
+
+### Nota: a fase da lua foi prototipada e descartada
+
+A Lua chegou a ser desenhada por uma função `fase(f)`, que aceitava qualquer
+fração de iluminação de 0 a 1: dois arcos, o limbo e o terminador — este uma
+semi-elipse de raio horizontal `R·|1−2f|`, com o sentido do arco invertendo em
+`f = 0,5`. A ideia era usá-la como indicador: nova para ocioso, crescendo
+durante a fala, cheia ao colar.
+
+Um protótipo foi montado, renderizado lado a lado com a pílula atual, e
+descartado. Três motivos, todos só visíveis ao **ver**:
+
+1. **na cheia a Lua vira um círculo liso.** A marca desaparece no exato momento
+   do sucesso, que é quando ela mais deveria aparecer;
+2. **na nova vira um disco escuro**, que lê como "desligado", não como "pronto";
+3. **as estrelas teriam de sair** — nas fases baixas elas cairiam sobre o lado
+   escuro. E são as estrelas que fazem aquilo ser uma lua, e não uma fatia.
+
+Além disso, trocaria uma palavra que se lê (`ouvindo`) por um símbolo que o
+usuário precisa aprender e que um leitor de tela não anuncia. O estado continua
+na pílula, que diz a cor **e** a palavra.
+
+A marca voltou a ser o crescente por recorte — um círculo menos um círculo
+deslocado. A forma é diferente da fase real: mais encorpada, e lê melhor em
+16px, que é o tamanho em que a marca mais aparece.
+
+**A função foi removida junto.** Ela só existia para servir ao indicador, e
+manter código que nada usa "para o caso de um dia" é como se acumula peso morto
+num repositório — ainda mais num que se propõe a documentar decisões. A
+geometria fica registrada aqui, e o protótipo fica no histórico do Git, que é
+onde protótipo descartado mora.

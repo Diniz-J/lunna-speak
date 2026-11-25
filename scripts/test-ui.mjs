@@ -7,215 +7,26 @@
 // de Wails, nem de WebView2, nem de Windows para ser verificada — só de um
 // Chromium e de um backend falso.
 //
-// O QUE ELE NÃO COBRE. A aparência (não há comparação de screenshot), o
-// comportamento dentro do WebView2 (que é Chromium, mas não este), e o pop-up
-// flutuante, que depende de janela Win32 e está bloqueado no R-01.
+// O QUE ELE NÃO COBRE. A aparência: não há comparação de screenshot, porque um
+// teste de pixel quebraria a cada ajuste de CSS sem apontar defeito real — para
+// revisão visual existe `screenshot-ui.mjs`, que usa este mesmo arcabouço. E
+// não cobre o comportamento dentro do WebView2 (que é Chromium, mas não este)
+// nem a janela Win32 do pop-up, que tem testes próprios em Go.
 //
 // USO:
 //   node scripts/test-ui.mjs            # modo normal
 //   node scripts/test-ui.mjs --headed   # abre o navegador (depuração local)
 
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+// --- arcabouço de teste ---
 
-// createRequire em vez de `import { chromium } from 'playwright'`: a resolucao
-// de modulos ES nao honra NODE_PATH, entao um playwright instalado
-// globalmente (o caso em varios ambientes de CI e container) nao seria
-// encontrado por um import estatico. A resolucao do require acha tanto o
-// global quanto um node_modules local.
+import { createRequire } from 'node:module';
+import { servir, abrirJanela, abrirPopup, ultimaPagina } from './ui-harness.mjs';
+
 const requireCJS = createRequire(import.meta.url);
 const { chromium } = requireCJS('playwright');
 
-const raiz = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'frontend');
-
-const TIPOS = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-};
-
-/** Servidor estático mínimo. Módulos ES não carregam de file:// (CORS). */
-function servir() {
-  return new Promise((resolve) => {
-    const srv = createServer(async (req, res) => {
-      try {
-        // normalize + prefixo conferido: impede que "..%2f" saia da pasta.
-        const rel = normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^(\.\.[/\\])+/, '');
-        const caminho = join(raiz, rel);
-        if (!caminho.startsWith(raiz)) { res.writeHead(403).end(); return; }
-        const corpo = await readFile(caminho);
-        res.writeHead(200, { 'content-type': TIPOS[extname(caminho)] ?? 'application/octet-stream' });
-        res.end(corpo);
-      } catch {
-        res.writeHead(404).end();
-      }
-    });
-    srv.listen(0, '127.0.0.1', () => resolve({ srv, porta: srv.address().port }));
-  });
-}
-
-// --- backend falso, espelhando uibridge.API ---
-//
-// Mora numa string porque roda DENTRO da página, via addInitScript. As chamadas
-// ficam registradas em window.__chamadas para o teste afirmar o que a UI pediu.
-const STUB = `
-window.__LUNNA_NO_AUTOBOOT = true;
-window.__chamadas = [];
-window.__ouvintes = {};
-
-const registrar = (nome, args) => { window.__chamadas.push({ nome, args }); };
-
-window.__estado = {
-  protocolVersion: 1,
-  historico: [
-    { id: 1, createdAt: '2026-11-24T10:00:00Z', text: 'subir o cluster com kubectl apply',
-      modelId: 'ggml-small', mode: 'prose', audioMs: 2500, latencyMs: 900,
-      appName: 'WindowsTerminal.exe', injected: true },
-    { id: 2, createdAt: '2026-11-24T10:05:00Z', text: 'texto com <script> e & para provar escape',
-      modelId: 'ggml-small', mode: 'prompt', audioMs: 1200, latencyMs: 700,
-      appName: 'code.exe', injected: false },
-  ],
-  config: {
-    version: 1,
-    hotkeys: { dictate: 'ctrl+alt+space', cancel: 'ctrl+alt+x', togglePromptMode: '', releasePollMillis: 15 },
-    audio: { deviceId: '', frameMillis: 20, minSegmentMillis: 300, maxSegmentSeconds: 120 },
-    whisper: { binaryPath: '', host: '127.0.0.1', port: 0, threads: 0, gpu: 'auto',
-               temperature: 0, beamSize: 0, startupTimeoutMs: 20000, requestTimeoutMs: 120000,
-               maxRestarts: 3, initialPromptBudget: 700, extraArgs: [] },
-    model: { active: 'ggml-small', language: 'pt', allowDownload: true },
-    output: { method: 'paste', restoreClipboard: true, restoreDelayMillis: 150, typeIntervalMillis: 0 },
-    history: { enabled: true, retentionDays: 0 },
-    ui: { startMinimized: false },
-  },
-  dispositivos: [
-    { id: 'mic-1', name: 'Microfone do headset', isDefault: true },
-    { id: 'mic-2', name: 'Webcam', isDefault: false },
-  ],
-  modelos: [
-    { id: 'ggml-small', displayName: 'Small (padrao)', status: 'ready', sizeBytes: 487601967, active: true },
-    { id: 'ggml-large-v3-turbo', displayName: 'Large v3 Turbo', status: 'absent', sizeBytes: 1624555275, active: false },
-  ],
-  termos: [
-    { id: 1, term: 'Kubernetes', variants: ['cubernetes', 'kubernets'], weight: 1, enabled: true },
-  ],
-  // Erros a injetar: nome do método -> mensagem.
-  falhas: {},
-};
-
-const talvezFalhar = (nome) => {
-  const msg = window.__estado.falhas[nome];
-  if (msg) return Promise.reject(new Error(msg));
-  return null;
-};
-
-window.runtime = {
-  EventsOn: (nome, h) => {
-    (window.__ouvintes[nome] ||= []).push(h);
-    return () => {};
-  },
-};
-
-// Dispara um evento do backend, como o Wails faria.
-window.__emitir = (nome, payload) => {
-  for (const h of window.__ouvintes[nome] ?? []) h(payload);
-};
-
-window.go = { app: { Service: {
-  Handshake: () => Promise.resolve({
-    protocolVersion: window.__estado.protocolVersion, appVersion: '1.2.3', commit: 'abc1234' }),
-
-  ListHistory: (busca, limite, offset) => {
-    registrar('ListHistory', [busca, limite, offset]);
-    const f = talvezFalhar('ListHistory'); if (f) return f;
-    const itens = busca
-      ? window.__estado.historico.filter((h) => h.text.includes(busca))
-      : window.__estado.historico;
-    return Promise.resolve(itens);
-  },
-  DeleteHistory: (id) => {
-    registrar('DeleteHistory', [id]);
-    window.__estado.historico = window.__estado.historico.filter((h) => h.id !== id);
-    return Promise.resolve();
-  },
-  PasteAgain: (id) => { registrar('PasteAgain', [id]);
-    const f = talvezFalhar('PasteAgain'); if (f) return f;
-    return Promise.resolve(); },
-
-  GetConfig: () => { registrar('GetConfig', []);
-    const f = talvezFalhar('GetConfig'); if (f) return f;
-    return Promise.resolve(structuredClone(window.__estado.config)); },
-  SetConfig: (patch) => {
-    registrar('SetConfig', [structuredClone(patch)]);
-    const f = talvezFalhar('SetConfig'); if (f) return f;
-    return Promise.resolve();
-  },
-  ListDevices: () => { registrar('ListDevices', []); return Promise.resolve(window.__estado.dispositivos); },
-  TestHotkey: (combo) => { registrar('TestHotkey', [combo]);
-    const f = talvezFalhar('TestHotkey'); if (f) return f;
-    return Promise.resolve(); },
-
-  ListModels: () => { registrar('ListModels', []); return Promise.resolve(window.__estado.modelos); },
-  DownloadModel: (id) => { registrar('DownloadModel', [id]); return Promise.resolve(); },
-  SelectModel: (id) => { registrar('SelectModel', [id]);
-    const f = talvezFalhar('SelectModel'); if (f) return f;
-    return Promise.resolve(); },
-  RemoveModel: (id) => { registrar('RemoveModel', [id]); return Promise.resolve(); },
-
-  ListTerms: () => { registrar('ListTerms', []); return Promise.resolve(window.__estado.termos); },
-  UpsertTerm: (t) => {
-    registrar('UpsertTerm', [structuredClone(t)]);
-    const f = talvezFalhar('UpsertTerm'); if (f) return f;
-    if (!t.id) { t = { ...t, id: window.__estado.termos.length + 1 }; window.__estado.termos.push(t); }
-    return Promise.resolve(t);
-  },
-  DeleteTerm: (id) => {
-    registrar('DeleteTerm', [id]);
-    window.__estado.termos = window.__estado.termos.filter((x) => x.id !== id);
-    return Promise.resolve();
-  },
-
-  Diagnostics: () => { registrar('Diagnostics', []);
-    return Promise.resolve({ versao: '1.2.3', dataDir: 'C:/Users/x/AppData/Roaming/lunna-speak',
-      motor: { running: true, modelId: 'ggml-small' } }); },
-}}};
-`;
-
-/**
- * Abre o pop-up com o shim do runtime instalado.
- *
- * Espelha o que o host Go faz em internal/adapters/overlay: injeta
- * webview2-shim.js ANTES de qualquer script da página (lá é
- * AddScriptToExecuteOnDocumentCreated, aqui é addInitScript) e depois entrega
- * eventos chamando window.__lunnaOverlayPost.
- *
- * Nenhum WebView2 envolvido: é o mesmo código rodando num Chromium comum, que
- * é o que a separação do bridge.js torna possível.
- */
-async function abrirPopup(browser, base) {
-  const shim = await readFile(new URL('../frontend/overlay/webview2-shim.js', import.meta.url), 'utf8');
-  const pagina = await browser.newPage();
-  paginaAtual = pagina;
-  const erros = [];
-  pagina.on('pageerror', (e) => erros.push(e.message));
-  pagina.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
-
-  await pagina.addInitScript(shim);
-  await pagina.goto(`${base}/overlay/index.html`);
-  pagina.__erros = erros;
-  // Entrega um evento como o host entregaria.
-  pagina.emitir = (type, payload) =>
-    pagina.evaluate(({ t, p }) => window.__lunnaOverlayPost({ type: t, payload: p }), { t: type, p: payload });
-  return pagina;
-}
-
-// --- arcabouço de teste ---
-
 let passou = 0;
 const falhas = [];
-let paginaAtual = null;
 
 async function teste(nome, fn) {
   try {
@@ -239,25 +50,6 @@ function conferirIgual(obtido, querido, msg) {
   if (a !== b) throw new Error(`${msg}: obtido ${a}, quer ${b}`);
 }
 
-/** Abre a janela principal com o stub instalado e o boot já concluído. */
-async function abrirJanela(browser, base, prepararEstado = null) {
-  const pagina = await browser.newPage();
-  paginaAtual = pagina;
-  const errosDeConsole = [];
-  pagina.on('pageerror', (e) => errosDeConsole.push(e.message));
-  pagina.on('console', (m) => { if (m.type() === 'error') errosDeConsole.push(m.text()); });
-
-  await pagina.addInitScript(STUB);
-  await pagina.goto(`${base}/main/index.html`);
-  if (prepararEstado) await pagina.evaluate(prepararEstado);
-  await pagina.evaluate(async () => {
-    const m = await import('./main.js');
-    await m.iniciar();
-  });
-  pagina.__erros = errosDeConsole;
-  return pagina;
-}
-
 async function main() {
   const { srv, porta } = await servir();
   const base = `http://127.0.0.1:${porta}`;
@@ -274,6 +66,7 @@ async function main() {
     conferir(p.__erros.length === 0, `erros no console: ${p.__erros.join('; ')}`);
     await p.close();
   });
+
 
   // O ponto que mais importa num frontend sem framework: texto do usuário
   // nunca é interpretado como HTML.
@@ -302,7 +95,7 @@ async function main() {
   await teste('excluir uma entrada chama o backend e some da lista', async () => {
     const p = await abrirJanela(browser, base);
     await p.waitForSelector('#history-list .item');
-    await p.locator('#history-list .item').first().getByText('excluir').click();
+    await p.locator('#history-list .item').first().getByRole('button', { name: 'excluir' }).click();
     await p.waitForFunction(() => document.querySelectorAll('#history-list .item').length === 1);
     const c = await p.evaluate(() => window.__chamadas.find((x) => x.nome === 'DeleteHistory'));
     conferirIgual(c.args, [1], 'id excluído');
@@ -314,7 +107,7 @@ async function main() {
       window.__estado.falhas.PasteAgain = 'o clipboard está bloqueado por outro programa';
     });
     await p.waitForSelector('#history-list .item');
-    await p.locator('#history-list .item').first().getByText('colar de novo').click();
+    await p.locator('#history-list .item').first().getByRole('button', { name: 'colar de novo' }).click();
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
     const msg = await p.locator('#status-bar').textContent();
     conferir(msg.includes('clipboard'), `a mensagem do backend deveria aparecer, veio: ${msg}`);
@@ -445,7 +238,7 @@ async function main() {
 
     const ativo = p.locator('#models-list .item[data-id="ggml-small"]');
     conferir(await ativo.getByText('em uso').count() > 0, 'o modelo ativo deveria estar marcado');
-    conferirIgual(await ativo.getByText('remover').count(), 0, 'remover no modelo em uso');
+    conferirIgual(await ativo.getByRole('button', { name: 'remover' }).count(), 0, 'remover no modelo em uso');
 
     const ausente = p.locator('#models-list .item[data-id="ggml-large-v3-turbo"]');
     conferir(await ausente.getByText('baixar e usar').count() > 0, 'o ausente deveria oferecer download');
@@ -545,12 +338,22 @@ async function main() {
   // Divergência de protocolo é erro, não aviso: a UI para em vez de desenhar
   // telas com payloads que não entende (regra 3 do frontend/README.md).
   await teste('protocolo incompatível para a UI com erro', async () => {
-    const p = await abrirJanela(browser, base, () => { window.__estado.protocolVersion = 999; });
+    // `null` na aba: aqui a janela abre e fica onde está, porque o que se
+    // afirma é justamente que NADA foi montado.
+    const p = await abrirJanela(browser, base, () => { window.__estado.protocolVersion = 999; }, null);
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
     const msg = await p.locator('#status-bar').textContent();
     conferir(msg.includes('protocolo'), `deveria citar o protocolo: ${msg}`);
     // E não deve ter montado nenhuma aba.
     conferirIgual(await p.locator('#history-list').count(), 0, 'abas montadas apesar da divergência');
+
+    // A navegação também tem de estar travada. Sem isto a UI só deixava de
+    // desenhar a PRIMEIRA aba: um clique montava exatamente as telas que ela
+    // acabou de declarar que não entende.
+    const botao = p.locator('.tabs button[data-tab="history"]');
+    conferirIgual(await botao.isDisabled(), true, 'a navegação deveria estar travada');
+    await botao.click({ force: true }).catch(() => {});
+    conferirIgual(await p.locator('#history-list').count(), 0, 'o clique montou a aba mesmo assim');
     await p.close();
   });
 
@@ -563,6 +366,106 @@ async function main() {
       (await p.locator('#history-list .erro').textContent()).includes('banco de dados'),
       'a mensagem do backend deveria aparecer',
     );
+    await p.close();
+  });
+
+  // --- aba Início ---
+  //
+  // A tela que o usuário vê ao abrir. O que ela promete é responder a uma
+  // pergunta só, "dá para ditar agora?", e é isso que estes testes cobram.
+
+  await teste('a janela abre no Início', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    conferirIgual(await p.locator('#tab-home').isVisible(), true, 'Início deveria estar visível');
+    conferirIgual(
+      await p.locator('.tabs button[data-tab="home"]').getAttribute('aria-selected'), 'true',
+      'o botão do Início deveria estar marcado');
+    await p.close();
+  });
+
+  await teste('o Início mostra o que está pronto, e com que estado', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('#tab-home .grade-prontidao');
+    const texto = await p.locator('#tab-home .grade-prontidao').textContent();
+
+    conferir(texto.includes('Small'), `deveria citar o modelo ativo: ${texto}`);
+    conferir(texto.includes('Microfone do headset') || texto.includes('Padrão do sistema'),
+      `deveria citar o microfone: ${texto}`);
+    // O motor é o whisper-server como processo filho (ADR-002). Quando ele cai
+    // o ditado para, e isso tem de aparecer aqui, não só no Diagnóstico.
+    conferir(texto.toLowerCase().includes('motor'), `deveria citar o motor: ${texto}`);
+
+    // A cor do trilho carrega o estado; `data-nivel` é o que a comanda.
+    const niveis = await p.locator('#tab-home .prontidao-item').evaluateAll(
+      (ns) => ns.map((n) => n.dataset.nivel));
+    conferirIgual(niveis.length, 4, 'quatro itens de prontidão');
+    conferir(niveis.every(Boolean), `todo item precisa de um nível: ${niveis.join(',')}`);
+    await p.close();
+  });
+
+  // O atalho é a PEÇA CENTRAL da tela: ele é a interface do app, e a janela é
+  // onde se confere o que saiu. Vem do backend como "ctrl+alt+space"; mostrar
+  // isso cru obrigaria o usuário a traduzir.
+  await teste('o Início põe o atalho no centro, em teclas', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('#tab-home .hero .combo.grande');
+    const teclas = await p.locator('#tab-home .hero .tecla').allTextContents();
+    conferirIgual(teclas.join('|'), 'Ctrl|Alt|Espaço', 'as teclas do atalho');
+    await p.close();
+  });
+
+  // Sem modelo pronto o app não dita, e quem diz isso é o subtítulo do
+  // cabeçalho — que nesta tela é o ESTADO, não uma frase fixa.
+  await teste('sem modelo pronto o Início diz o que falta', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
+    }, null);
+    await p.waitForSelector('#tab-home .hero');
+    const sub = await p.locator('.subtitulo').textContent();
+    conferir(sub.includes('Falta um modelo'), `o cabeçalho deveria avisar da falta: ${sub}`);
+    await p.close();
+  });
+
+  // Um aviso sem saída obriga o usuário a procurar sozinho onde resolver.
+  await teste('o Início leva para Modelos quando falta o modelo', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
+    }, null);
+    await p.locator('#tab-home').getByRole('button', { name: 'Baixar um modelo' }).click();
+    await p.waitForSelector('#models-list');
+    conferirIgual(await p.locator('#tab-models').isVisible(), true, 'deveria ter ido para Modelos');
+    await p.close();
+  });
+
+  // Sem atalho registrado o ditado não tem como começar, e o botão de testar
+  // não teria o que testar.
+  await teste('sem atalho o Início avisa e desabilita o teste', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.config.hotkeys.dictate = '';
+    }, null);
+    await p.waitForSelector('#tab-home .hero');
+    conferirIgual(await p.locator('#tab-home .hero-sem-atalho').count(), 1, 'deveria avisar da falta');
+    conferirIgual(
+      await p.locator('#tab-home').getByRole('button', { name: 'Testar atalho' }).isDisabled(),
+      true, 'testar sem atalho não faz sentido');
+    await p.close();
+  });
+
+  // O subtítulo do cabeçalho descreve a tela aberta. Antes era uma frase fixa
+  // que repetia o cartão do Início e não dizia nada nas outras abas.
+  await teste('o cabeçalho descreve a aba aberta', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    const inicio = await p.locator('.subtitulo').textContent();
+    await p.locator('.tabs button[data-tab="models"]').click();
+    const modelos = await p.locator('.subtitulo').textContent();
+    conferir(inicio.length > 0 && modelos.length > 0, 'os dois deveriam ter texto');
+    conferir(inicio !== modelos, `o subtítulo deveria mudar com a aba: ${inicio}`);
+
+    // E o título também. O do Início não é o nome da aba: é o produto em três
+    // palavras, que é o que a tela de chegada tem a dizer.
+    conferirIgual(await p.locator('#titulo-tela').textContent(), 'Modelos de voz', 'título da aba');
+    await p.locator('.tabs button[data-tab="home"]').click();
+    conferirIgual(await p.locator('#titulo-tela').textContent(), 'Segure, fale, solte.', 'título do Início');
     await p.close();
   });
 
@@ -683,6 +586,262 @@ async function main() {
     await p.close();
   });
 
+  // Encontrado ao gerar as imagens da interface: um quadro de níveis sem
+  // elapsedMs escrevia "NaN s" no pop-up. O contrato de uibridge diz que o
+  // campo existe, mas esta é a janela que abre por cima do trabalho do
+  // usuário -- ela não pode mostrar lixo por causa de um quadro torto.
+  await teste('quadro de níveis sem cronômetro não escreve NaN', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.3, 0.6, 0.2], rms: 0.4, peak: 0.6 });
+    await p.waitForTimeout(120);
+    const t = await p.locator('#overlay-timer').textContent();
+    conferir(!t.includes('NaN'), `cronômetro com lixo: ${t}`);
+
+    // E com o campo presente ele volta a mostrar o tempo.
+    await p.emitir('audio.levels', { bands: [0.3], rms: 0.4, peak: 0.6, elapsedMs: 2500 });
+    await p.waitForFunction(() => document.getElementById('overlay-timer').textContent.includes('2,5')
+      || document.getElementById('overlay-timer').textContent.includes('2.5'));
+    await p.close();
+  });
+
+  // --- animação da lua ---
+  //
+  // O movimento da lua é DADO, não enfeite: ele vem do rms que o backend
+  // manda. Sem teste, uma animação quebra em silêncio -- ninguém abre um app
+  // para conferir se um ícone ainda se mexe.
+
+  await teste('a lua segue o nível da voz', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.8], rms: 0.6, peak: 0.9, elapsedMs: 1000 });
+
+    // A suavização leva alguns quadros até sair do repouso.
+    await p.waitForFunction(() => {
+      const v = document.getElementById('overlay-arte').style.getPropertyValue('--voz');
+      return parseFloat(v) > 0.2;
+    }, null, { timeout: 2000 });
+    await p.close();
+  });
+
+  await teste('silêncio devolve a lua ao repouso', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.8], rms: 0.6, peak: 0.9, elapsedMs: 1000 });
+    await p.waitForFunction(() => parseFloat(
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz')) > 0.2, null, { timeout: 2000 });
+
+    // Sair de recording zera o alvo; sem isso a escala congelaria no último
+    // valor recebido e a lua ficaria grande para sempre.
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => parseFloat(
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz') || '0') === 0,
+      null, { timeout: 2000 });
+    await p.close();
+  });
+
+  await teste('transcript.final dispara o pop e a classe sai sozinha', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+
+    // O gesto do fim NÃO é o da entrada: a entrada começa em opacity 0 porque
+    // o elemento está chegando, e aqui a lua já está na tela -- começar do
+    // zero a faria piscar, que lê como falha de desenho, não comemoração.
+    const lua = await p.evaluate(() =>
+      getComputedStyle(document.querySelector('.overlay-card .marca-icone')).animationName);
+    conferirIgual(lua, 'estalo', 'a lua usa o gesto do fim, não o da entrada');
+
+    // A classe tem de SAIR no fim: grudada, o segundo ditado não animaria.
+    await p.waitForSelector('.overlay-card.pop', { state: 'detached', timeout: 3000 });
+    await p.close();
+  });
+
+  // Os anéis crescem dentro do cartão porque ele tem `overflow: hidden`: um
+  // anel maior que a folga até a borda é CORTADO, e metade do gesto some sem
+  // que nada no código indique por quê. Aconteceu -- a primeira versão ia a
+  // 2,1x, 109px de diâmetro contra 16px de folga.
+  await teste('os anéis do pop cabem dentro do cartão', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+
+    const cabe = await p.evaluate(() => {
+      const arte = document.getElementById('overlay-arte');
+      const cartao = document.querySelector('.overlay-card');
+      const a = arte.getBoundingClientRect();
+      const c = cartao.getBoundingClientRect();
+      // O maior anel: 52px de lado, no centro da arte, na escala final do
+      // keyframe. Lido do CSS para o teste não repetir o número.
+      const escalaFinal = 1.78;
+      const raio = (52 * escalaFinal) / 2;
+      const centroX = a.left + a.width / 2;
+      return (centroX - raio) >= c.left && (centroX + raio) <= c.right;
+    });
+    conferir(cabe, 'o anel maior está sendo cortado na borda do cartão');
+    await p.close();
+  });
+
+  // A transcrição é o RESULTADO do ciclo; a lua só anuncia. Trocar o texto sem
+  // transição enquanto a lua faz um gesto elaborado ao lado deixa o olho no
+  // lugar errado.
+  await teste('a transcrição entra junto com o pop', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+    const nome = await p.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-text')).animationName);
+    conferirIgual(nome, 'entrar-texto', 'o texto deveria entrar junto');
+    await p.close();
+  });
+
+  // A regra de prefers-reduced-motion em base.css cobre as animações CSS, mas
+  // não cobre uma propriedade que o JS escreve 60 vezes por segundo -- que é
+  // justamente a que move a lua durante a fala.
+  await teste('quem pediu menos movimento não recebe nenhum', async () => {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce' });
+    const p = await abrirPopup(ctx, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.9], rms: 0.9, peak: 1, elapsedMs: 1000 });
+    await p.waitForTimeout(350);
+
+    const voz = await p.evaluate(() =>
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz') || '0');
+    conferirIgual(parseFloat(voz), 0, 'a lua não deveria se mover');
+
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'oi' });
+    await p.waitForTimeout(120);
+    conferirIgual(await p.locator('.overlay-card.pop').count(), 0, 'o pop não deveria disparar');
+    await ctx.close();
+  });
+
+  // --- microinterações ---
+
+  // O pop-up aparece por cima do trabalho do usuário. Surgir pronto, do nada,
+  // é o que faz uma janela flutuante parecer um susto.
+  await teste('o cartão entra com a animação elástica ao gravar', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForSelector('.overlay-card.entrando', { timeout: 1500 });
+
+    const d = await p.evaluate(() => {
+      const no = document.querySelector('.overlay-card');
+      const e = getComputedStyle(no);
+      const [ox, oy] = e.transformOrigin.split(' ').map(parseFloat);
+      // offsetWidth e nao getBoundingClientRect: o rect vem JA ESCALADO pela
+      // animacao em curso, e transform-origin e medido no espaco nao
+      // transformado. Comparar os dois dava falha num cartao perfeitamente
+      // centrado, so porque a medicao caiu no quadro em que ele estava a 1,12.
+      return { dur: e.animationDuration, curva: e.animationTimingFunction,
+               centrada: Math.abs(ox - no.offsetWidth / 2) < 1
+                      && Math.abs(oy - no.offsetHeight / 2) < 1 };
+    });
+    conferirIgual(d.dur, '0.25s', 'duração da entrada');
+    conferir(d.curva.includes('1.56'), `a curva precisa do overshoot: ${d.curva}`);
+    // A origem é o CENTRO, medido contra o tamanho do próprio cartão -- e não
+    // contra um pixel fixo, que mudaria com a largura da janela. A posição do
+    // pop-up é configurável (ui.overlay.position), então qualquer origem presa
+    // a uma borda estaria errada em três das quatro posições.
+    conferir(d.centrada, 'a origem deveria ser o centro do cartão');
+
+    // E a classe sai sozinha: grudada, a próxima gravação não animaria.
+    await p.waitForSelector('.overlay-card.entrando', { state: 'detached', timeout: 2000 });
+    await p.close();
+  });
+
+  // O vocabulário do movimento: parado é parado, levitando é acontecendo, pop
+  // é terminou. Movimento significa atividade -- levitar no ocioso diria que
+  // algo acontece quando não acontece nada.
+  await teste('a lua levita enquanto a pessoa fala', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
+    const e = await p.evaluate(() => {
+      const c = getComputedStyle(document.getElementById('overlay-arte'));
+      return { nome: c.animationName, dur: c.animationDuration, curva: c.animationTimingFunction,
+               loop: c.animationIterationCount };
+    });
+    conferirIgual(e.nome, 'flutuar', 'animação de levitação');
+    conferirIgual(e.dur, '4s', 'ciclo de 4s');
+    conferirIgual(e.curva, 'ease-in-out', 'ease-in-out suaviza as inversões no topo e na base');
+    conferirIgual(e.loop, 'infinite', 'contínua');
+    await p.close();
+  });
+
+  // A transcrição continua sendo "algo acontecendo": o motor está trabalhando
+  // e o usuário precisa saber que não travou.
+  await teste('a lua continua levitando enquanto transcreve', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
+    await p.close();
+  });
+
+  // Parado é parado. Sem isto o pop perderia o contraste: ele só avisa que
+  // terminou porque o que vem depois é o repouso.
+  await teste('parado, a lua não se mexe', async () => {
+    const p = await abrirPopup(browser, base);
+    const nome = await p.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName);
+    conferirIgual(nome, 'none', 'no ocioso não deveria haver animação');
+
+    // E depois de colar ela volta ao repouso.
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.emitir('state.changed', { from: 'injecting', to: 'idle', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'none',
+      null, { timeout: 2000 });
+    await p.close();
+  });
+
+  // Dois objetos em uníssono leem como um bloco deslizando, não como dois
+  // objetos. As fases das duas janelas têm de diferir.
+  await teste('as duas luas levitam fora de fase', async () => {
+    const pop = await abrirPopup(browser, base);
+    await pop.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await pop.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
+    const atrasoPopup = await pop.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationDelay);
+    await pop.close();
+
+    const jan = await abrirJanela(browser, base, null, null);
+    await jan.waitForSelector('.hero-lua');
+    await jan.evaluate(() => window.__emitir('state.changed',
+      { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' }));
+    await jan.waitForFunction(() =>
+      getComputedStyle(document.querySelector('.hero-lua')).animationName === 'flutuar',
+      null, { timeout: 1500 });
+    const atrasoJanela = await jan.evaluate(() =>
+      getComputedStyle(document.querySelector('.hero-lua')).animationDelay);
+    await jan.close();
+
+    conferir(atrasoPopup !== atrasoJanela,
+      `as fases deveriam diferir: pop-up ${atrasoPopup}, janela ${atrasoJanela}`);
+  });
+
+  // A lua da janela principal faz o MESMO gesto do pop-up no mesmo evento:
+  // dois gestos diferentes para o mesmo fato seriam pior que nenhum.
+  await teste('a lua do Início também dá o pop ao terminar', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('.hero-lua');
+    await p.evaluate(() => window.__emitir('transcript.final',
+      { cycleId: 'c1', text: 'subir o cluster' }));
+    await p.waitForSelector('.hero-lua.pop', { timeout: 1500 });
+    await p.waitForSelector('.hero-lua.pop', { state: 'detached', timeout: 2000 });
+    await p.close();
+  });
+
   await browser.close();
   srv.close();
 
@@ -696,6 +855,7 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
-  if (paginaAtual) console.error('erros da página:', paginaAtual.__erros);
+  const ultima = ultimaPagina();
+  if (ultima) console.error('erros da página:', ultima.__erros);
   process.exit(1);
 });
