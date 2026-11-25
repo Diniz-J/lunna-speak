@@ -46,6 +46,8 @@ type Options struct {
 	Opacity float64
 	// HideDelay e quanto o pop-up fica visivel apos o fim do ciclo.
 	HideDelay time.Duration
+	// UI sao os ajustes de aparencia que o documento aplica sozinho.
+	UI UISettings
 	// Size em pixels. Zero usa o padrao.
 	Size Size
 	// DataPath e onde o WebView2 guarda cache e estado. Vazio deixa ele
@@ -84,12 +86,36 @@ type Overlay struct {
 	rodando bool
 }
 
+// UISettings sao os ajustes de ui.* que o DOCUMENTO do pop-up aplica.
+//
+// Vem do Go e nao de uma chamada do proprio pop-up porque ele nao fala com o
+// backend: nao ha `go.app.Service` ali, de proposito (R-01, ele e nao
+// interativo). O host le a config e empurra.
+type UISettings struct {
+	// Theme: "system", "light" ou "dark", como em ui.theme.
+	Theme string `json:"theme"`
+	// ShowWaveform e ShowText vem de ui.overlay.*.
+	ShowWaveform bool `json:"showWaveform"`
+	ShowText     bool `json:"showText"`
+}
+
+// EventUISettings e o tipo da mensagem que leva UISettings ao documento.
+//
+// Nao e um evento de uibridge: e uma conversa interna entre o host do pop-up e
+// o seu proprio documento, e misturar os dois faria parecer que o backend
+// publica aparencia no barramento.
+const EventUISettings = "ui.settings"
+
 type tipoPedido int
 
 const (
 	pedidoMostrar tipoPedido = iota
 	pedidoOcultar
 	pedidoEvento
+	// pedidoAparencia atravessa a ponte MESMO com a janela oculta: o ajuste
+	// precisa estar valendo quando ela aparecer, e o pop-up aparece e some
+	// varias vezes por dia sem recarregar o documento.
+	pedidoAparencia
 )
 
 type pedido struct {
@@ -116,6 +142,25 @@ func New(opts Options) *Overlay {
 		// para entregar um quadro de onda seria o pior negocio possivel.
 		pedidos: make(chan pedido, 16),
 	}
+}
+
+// SetUI troca os ajustes de aparencia em tempo de execucao.
+//
+// Chamada quando a config muda em qualquer janela: sem isto, trocar o tema nas
+// configuracoes mudaria a janela principal e deixaria o pop-up no tema
+// anterior ate reiniciar o app.
+func (o *Overlay) SetUI(ui UISettings) {
+	o.mu.Lock()
+	o.opts.UI = ui
+	o.mu.Unlock()
+	o.enviar(pedido{tipo: pedidoAparencia, evento: EventUISettings, payload: ui})
+}
+
+// uiAtual devolve os ajustes correntes sob o lock.
+func (o *Overlay) uiAtual() UISettings {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.opts.UI
 }
 
 // Show pede para o pop-up aparecer. Nao bloqueia.

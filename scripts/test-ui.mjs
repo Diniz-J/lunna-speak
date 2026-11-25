@@ -842,6 +842,129 @@ async function main() {
     await p.close();
   });
 
+  // --- tema e ajustes de aparencia ---
+
+  // Os tokens claros existem em DOIS blocos (media query e data-theme), porque
+  // o CSS nao deixa combinar uma media query e um seletor na mesma lista.
+  // Este teste e o que torna a duplicacao segura: se um bloco mudar sem o
+  // outro, ele reprova.
+  await teste('o tema forçado bate com o tema do sistema', async () => {
+    const lerTokens = async (ctx, forcar) => {
+      const p = await abrirJanela(ctx, base, null, null);
+      if (forcar) await p.evaluate((t) => { document.documentElement.dataset.theme = t; }, forcar);
+      const vals = await p.evaluate(() => {
+        const e = getComputedStyle(document.documentElement);
+        return ['--bg', '--surface', '--fg', '--fg-muted', '--accent', '--accent-contrast',
+          '--border', '--ok', '--warn', '--danger']
+          .map((n) => `${n}=${e.getPropertyValue(n).trim()}`).join(' ');
+      });
+      await p.close();
+      return vals;
+    };
+
+    const claroDoSistema = await browser.newContext({ colorScheme: 'light' });
+    const porAtributo = await browser.newContext({ colorScheme: 'dark' });
+    const a = await lerTokens(claroDoSistema, null);
+    const b = await lerTokens(porAtributo, 'light');
+    await claroDoSistema.close();
+    await porAtributo.close();
+
+    conferirIgual(b, a, 'os dois caminhos do tema claro deveriam dar os mesmos tokens');
+  });
+
+  // O bug que este trabalho corrigiu: data-theme="light" num sistema escuro
+  // trocava o color-scheme e MANTINHA a paleta escura -- pagina escura com
+  // controles de formulario claros.
+  await teste('forçar claro num sistema escuro realmente clareia', async () => {
+    const ctx = await browser.newContext({ colorScheme: 'dark' });
+    const p = await abrirJanela(ctx, base, null, null);
+    const escuro = await p.evaluate(() => getComputedStyle(document.documentElement)
+      .getPropertyValue('--bg').trim());
+    await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    const claro = await p.evaluate(() => getComputedStyle(document.documentElement)
+      .getPropertyValue('--bg').trim());
+    conferir(escuro !== claro, `o fundo deveria mudar: ${escuro} -> ${claro}`);
+    await ctx.close();
+  });
+
+  // ui.theme vem da config e e aplicado na entrada: antes disto o campo
+  // existia no esquema e ninguem o lia.
+  await teste('ui.theme da config é aplicado ao abrir', async () => {
+    const ctx = await browser.newContext({ colorScheme: 'dark' });
+    const p = await abrirJanela(ctx, base, () => { window.__estado.config.ui.theme = 'light'; }, null);
+    await p.waitForFunction(() => document.documentElement.dataset.theme === 'light',
+      null, { timeout: 2000 });
+    await ctx.close();
+  });
+
+  // "system" REMOVE o atributo: sem ele quem decide e prefers-color-scheme,
+  // que e o que a palavra promete. Escrever "system" no data-theme faria o CSS
+  // cair no caminho escuro, e "system" passaria a significar "escuro".
+  await teste('ui.theme "system" não escreve atributo nenhum', async () => {
+    const p = await abrirJanela(browser, base, () => { window.__estado.config.ui.theme = 'system'; }, null);
+    await p.waitForTimeout(150);
+    conferirIgual(
+      await p.evaluate(() => document.documentElement.getAttribute('data-theme')),
+      null, 'data-theme deveria estar ausente');
+    await p.close();
+  });
+
+  // O pop-up nao fala com o backend (R-01): quem le a config e o host Go, que
+  // empurra os ajustes por `ui.settings`.
+  await teste('o pop-up aplica tema e toggles vindos do host', async () => {
+    const p = await abrirPopup(browser, base);
+
+    await p.evaluate(() => window.__lunnaOverlayPost({
+      type: 'ui.settings',
+      payload: { theme: 'light', showWaveform: false, showText: false },
+    }));
+    await p.waitForFunction(() => document.documentElement.dataset.theme === 'light',
+      null, { timeout: 1500 });
+
+    const escondidos = await p.evaluate(() => {
+      const c = document.querySelector('.overlay-card');
+      return {
+        onda: c.hasAttribute('data-sem-onda'),
+        texto: c.hasAttribute('data-sem-texto'),
+        ondaInvisivel: getComputedStyle(document.getElementById('waveform')).display === 'none',
+        textoInvisivel: getComputedStyle(document.getElementById('overlay-text')).display === 'none',
+      };
+    });
+    conferir(escondidos.onda && escondidos.ondaInvisivel, 'showWaveform=false deveria esconder a onda');
+    conferir(escondidos.texto && escondidos.textoInvisivel, 'showText=false deveria esconder o texto');
+
+    // E voltar atras tem de funcionar: a configuracao muda em tempo de
+    // execucao, sem recarregar o documento.
+    await p.evaluate(() => window.__lunnaOverlayPost({
+      type: 'ui.settings',
+      payload: { theme: 'system', showWaveform: true, showText: true },
+    }));
+    await p.waitForFunction(() => !document.documentElement.hasAttribute('data-theme'),
+      null, { timeout: 1500 });
+    conferirIgual(
+      await p.evaluate(() => document.querySelector('.overlay-card').hasAttribute('data-sem-texto')),
+      false, 'o texto deveria voltar');
+    await p.close();
+  });
+
+  // Mensagem torta de aparencia nao pode derrubar o pop-up.
+  await teste('ui.settings malformado é ignorado sem quebrar o pop-up', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.evaluate(() => {
+      window.__lunnaOverlayPost({ type: 'ui.settings', payload: null });
+      window.__lunnaOverlayPost({ type: 'ui.settings', payload: 'claro' });
+      window.__lunnaOverlayPost({ type: 'ui.settings', payload: { theme: 'roxo' } });
+    });
+    // Tema desconhecido cai no padrao: sem atributo.
+    conferirIgual(
+      await p.evaluate(() => document.documentElement.getAttribute('data-theme')),
+      null, 'tema desconhecido nao deveria virar atributo');
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'recording');
+    conferir(p.__erros.length === 0, `erros no console: ${p.__erros.join('; ')}`);
+    await p.close();
+  });
+
   await browser.close();
   srv.close();
 

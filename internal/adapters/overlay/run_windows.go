@@ -101,6 +101,15 @@ func (o *Overlay) montarWebView(j *janela, assets *AssetServer) (*edge.Chromium,
 	}
 
 	c.Navigate(assets.URL("overlay/index.html"))
+
+	// Aparencia inicial, antes de a janela aparecer pela primeira vez. Sem
+	// isto o primeiro ditado sairia no tema padrao e so o segundo respeitaria
+	// a configuracao.
+	if js, err := o.chamadaJS(EventUISettings, o.uiAtual()); err == nil {
+		c.Eval(js)
+	} else {
+		o.erro(err)
+	}
 	return c, nil
 }
 
@@ -114,6 +123,17 @@ func (o *Overlay) atenderPedidos(j *janela, c *edge.Chromium) bool {
 				j.mostrar(o.opts.Position)
 			case pedidoOcultar:
 				j.ocultar()
+			case pedidoAparencia:
+				// Sem a guarda de visibilidade: ver pedidoAparencia.
+				if c == nil {
+					continue
+				}
+				js, err := o.chamadaJS(p.evento, p.payload)
+				if err != nil {
+					o.erro(err)
+					continue
+				}
+				c.Eval(js)
 			case pedidoEvento:
 				// So manda com a janela visivel: o documento nao esta
 				// desenhando nada quando oculto, e atravessar a ponte para o

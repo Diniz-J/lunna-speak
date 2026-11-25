@@ -79,19 +79,28 @@
 }
 
 /*
-  Tema claro. Vem de prefers-color-scheme E de um atributo explicito, porque o
-  WebView2 nem sempre herda a preferencia do sistema -- e porque a tela de
-  configuracoes vai poder oferecer a escolha sem que isso exija mexer no CSS.
+  TEMA CLARO, por dois caminhos.
+
+  1. o sistema pede claro (prefers-color-scheme) e o app nao forcou escuro;
+  2. o app forcou claro -- `ui.theme = "light"` vira data-theme no <html>.
+
+  O SEGUNDO CAMINHO ESTAVA QUEBRADO. Os tokens claros moravam so dentro do
+  @media, entao data-theme="light" num sistema escuro trocava o `color-scheme`
+  e mantinha a paleta escura: a pagina ficava escura com controles de
+  formulario claros. A escotilha estava documentada como se funcionasse.
+
+  O BLOCO E DUPLICADO, e nao ha como nao ser: CSS nao deixa combinar uma media
+  query e um seletor na mesma lista, e a alternativa -- resolver o tema sempre
+  no JS e nunca usar media query -- faria a pagina abrir escura e piscar para
+  claro antes do primeiro quadro.
+
+  A duplicacao e segurada por teste: `o tema forçado bate com o tema do
+  sistema` (scripts/test-ui.mjs) compara os tokens computados pelos dois
+  caminhos e reprova se um bloco for alterado sem o outro.
 */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) { color-scheme: light; }
-}
-
-:root[data-theme="light"],
-:root:not([data-theme="dark"]):where(.tema-claro) { color-scheme: light; }
-
-@media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --bg: #f5f6fb;
     --surface: #ffffff;
     --surface-2: #f0f2f9;
@@ -120,6 +129,37 @@
     --sombra-alta: 0 2px 4px rgb(16 24 48 / 8%), 0 16px 48px rgb(16 24 48 / 14%);
     --luar: radial-gradient(1100px 420px at 18% -22%, rgb(79 110 247 / 8%), transparent 62%);
   }
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6fb;
+    --surface: #ffffff;
+    --surface-2: #f0f2f9;
+    --surface-3: #e7eaf4;
+    --border: #e0e4f0;
+    --border-strong: #c6cde0;
+
+    --fg: #141826;
+    --fg-muted: #576079;
+    --fg-subtle: #828aa0;
+
+    --accent: #4f6ef7;
+    --accent-strong: #3b5ae8;
+    --accent-contrast: #ffffff;
+    --accent-soft: rgb(79 110 247 / 10%);
+    --accent-line: rgb(79 110 247 / 28%);
+
+    --ok: #16a34a;
+    --ok-soft: rgb(22 163 74 / 10%);
+    --warn: #b45309;
+    --warn-soft: rgb(180 83 9 / 10%);
+    --danger: #dc2626;
+    --danger-soft: rgb(220 38 38 / 10%);
+
+    --sombra: 0 1px 2px rgb(16 24 48 / 6%), 0 8px 24px rgb(16 24 48 / 8%);
+    --sombra-alta: 0 2px 4px rgb(16 24 48 / 8%), 0 16px 48px rgb(16 24 48 / 14%);
+    --luar: radial-gradient(1100px 420px at 18% -22%, rgb(79 110 247 / 8%), transparent 62%);
 }
 
 * { box-sizing: border-box; }

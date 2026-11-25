@@ -178,6 +178,23 @@ function ligarAbas() {
   }
 }
 
+/**
+ * Aplica `ui.theme` ao documento.
+ *
+ * "system" REMOVE o atributo em vez de escrever "system": sem atributo, quem
+ * decide e a media query `prefers-color-scheme`, que e o comportamento que a
+ * palavra promete. Escrever um valor desconhecido no data-theme faria o CSS
+ * cair no caminho escuro e "system" passaria a significar "escuro".
+ */
+function aplicarTema(tema) {
+  const raiz = document.documentElement;
+  if (tema === 'light' || tema === 'dark') {
+    raiz.dataset.theme = tema;
+  } else {
+    delete raiz.dataset.theme;
+  }
+}
+
 /** Desenha a marca na barra lateral. */
 function ligarMarca() {
   const alvo = $('#marca');
@@ -493,6 +510,7 @@ const CAMPOS = [
   { secao: 'Saída', path: 'output.restoreDelayMillis', rotulo: 'Espera antes de restaurar (ms)', tipo: 'number' },
   { secao: 'Histórico', path: 'history.enabled', rotulo: 'Guardar histórico', tipo: 'bool' },
   { secao: 'Histórico', path: 'history.retentionDays', rotulo: 'Retenção (dias, 0 = para sempre)', tipo: 'number' },
+  { secao: 'Janela', path: 'ui.theme', rotulo: 'Tema', tipo: 'select', opcoes: ['system', 'light', 'dark'] },
   { secao: 'Janela', path: 'ui.startMinimized', rotulo: 'Iniciar minimizado', tipo: 'bool' },
 ];
 
@@ -907,6 +925,8 @@ function ligarEventos() {
   on(Events.SessionError, ({ message }) => avisar(message, 'erro'));
 
   on(Events.ConfigChanged, () => {
+    // O tema vem da config e pode ter mudado nesta janela ou em outra.
+    call.getConfig().then((c) => aplicarTema(c?.ui?.theme)).catch(() => {});
     // Outra janela salvou. Recarrega a aba aberta, não todas.
     const visivel = abas.find((a) => !document.getElementById(`tab-${a}`)?.hidden);
     if (visivel) render[visivel]?.();
@@ -948,6 +968,14 @@ export async function iniciar() {
     avisar(mensagemDeErro(err), 'erro');
     bloquearNavegacao();
     return;
+  }
+
+  try {
+    aplicarTema((await call.getConfig())?.ui?.theme);
+  } catch {
+    // Tema e enfeite: se a config nao carregar, o erro aparece na aba de
+    // configuracoes, e abrir a janela no tema do sistema e melhor que nao
+    // abrir.
   }
 
   mostrarAba('home');
