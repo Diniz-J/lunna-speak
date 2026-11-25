@@ -3,6 +3,7 @@ module github.com/Diniz-J/lunna-speak
 go 1.24.0
 
 require (
+	github.com/gen2brain/malgo v0.11.28
 	golang.org/x/sys v0.36.0
 	modernc.org/sqlite v1.39.0
 )

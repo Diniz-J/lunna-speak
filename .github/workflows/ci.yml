@@ -121,6 +121,53 @@ jobs:
           CGO_ENABLED: "0"
         run: staticcheck ./...
 
+  # O adaptador de captura de audio e o unico codigo com cgo do projeto, e por
+  # isso fica atras da tag `malgo` (ADR-003). Sem este job ele seria compilado
+  # apenas por quem lembrasse de passar a tag -- ou seja, apodreceria.
+  #
+  # Roda em LINUX de proposito, nao no Windows: o miniaudio tem um backend
+  # NULO, que simula um dispositivo e entrega silencio sem nenhum hardware.
+  # Isso permite EXECUTAR o adaptador num runner sem placa de som e sem
+  # microfone, exercitando o laco de callback, o downmix, a reamostragem, o
+  # recorte em frames e a politica de descarte.
+  #
+  # O -race nao e luxo aqui: ele liga o checkptr, que valida as regras de
+  # unsafe.Pointer na reinterpretacao do buffer que vem do C. Ja foi essa
+  # verificacao que pegou uma violacao no adaptador Win32 (ver docs/TESTES.md).
+  audio:
+    name: Audio com cgo (tag malgo, backend nulo)
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go build -tags malgo
+        run: go build -tags malgo ./...
+
+      - name: go vet -tags malgo
+        run: go vet -tags malgo ./...
+
+      - name: instalar staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+
+      - name: staticcheck -tags malgo
+        run: staticcheck -tags malgo ./...
+
+      # -v porque varios testes dao Skip quando o ambiente nao coopera, e
+      # `go test` esconde o motivo sem ele. Mesma razao do passo equivalente no
+      # job do Windows.
+      - name: go test -tags malgo (backend nulo)
+        run: go test -tags malgo -v -count=1 ./internal/adapters/audio/...
+
+      - name: go test -tags malgo -race
+        run: go test -tags malgo -race -count=1 ./internal/adapters/audio/...
+
   # Verificacoes de higiene que nao dependem de toolchain Go.
   tidy:
     name: go.mod arrumado
