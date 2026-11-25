@@ -81,6 +81,20 @@ evitar um bump de toolchain, cria dívida no primeiro dia. O repositório inteir
 foi reverificado sob Go 1.26 e `staticcheck` 2026.2.2 sem nenhum achado novo,
 o que tornou o bump barato.
 
+**A premissa foi VERIFICADA em 25/11/2026** (antes era suposição declarada).
+O experimento de `prototypes/popup-sem-foco/` rodou num Windows 11 com sessão
+gráfica: a janela `WS_POPUP` +
+`WS_EX_NOACTIVATE｜TOPMOST｜TOOLWINDOW｜LAYERED` não rouba o foco, e o
+`SendInput(Ctrl+V)` entrega o texto no destino com o pop-up visível —
+confirmado a olho, com o marcador aparecendo na janela correta. Os números
+estão em [`RISCOS.md`, R-01](RISCOS.md#r-01--o-pop-up-não-conseguir-ficar-sem-foco-com-o-webview2).
+
+**Restrição que a medição acrescentou ao desenho:** o pop-up é **não
+interativo**. Conteúdo focável dentro dele é ativado pelo clique apesar do
+`MA_NOACTIVATE` — medido comparando a mesma janela com e sem um controle
+`EDIT`. Portanto: nada focável no documento do overlay, e `WS_EX_TRANSPARENT`
+no estilo, para o clique atravessar para a janela de baixo.
+
 ## ADR-002 — whisper-server como processo filho via HTTP, em vez de cgo
 
 **Contexto.** O whisper.cpp é uma biblioteca C++. As formas de usá-la em Go são
