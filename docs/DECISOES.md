@@ -69,6 +69,18 @@ estendidos — aí o pop-up deixa de precisar de código Win32 próprio.
 
 ---
 
+**Custo de toolchain, medido ao integrar (não estava previsto).** O Wails
+v2.17 declara `go 1.26.0` no próprio `go.mod`. Integrá-lo obrigou a subir o
+módulo de Go 1.24 para 1.26 e o `staticcheck` de 2025.1.1 para 2026.2.2 — a
+versão anterior se recusa a analisar módulos que exigem um Go mais novo que
+aquele com que ela foi construída.
+
+A alternativa era fixar o Wails em v2.12, a última série que declara `go 1.22`.
+Foi descartada: começar uma integração nova já cinco versões atrás, só para
+evitar um bump de toolchain, cria dívida no primeiro dia. O repositório inteiro
+foi reverificado sob Go 1.26 e `staticcheck` 2026.2.2 sem nenhum achado novo,
+o que tornou o bump barato.
+
 ## ADR-002 — whisper-server como processo filho via HTTP, em vez de cgo
 
 **Contexto.** O whisper.cpp é uma biblioteca C++. As formas de usá-la em Go são

@@ -26,7 +26,7 @@ Step 'go vet'              { go vet ./... }
 Step 'staticcheck' {
   if (-not (Get-Command staticcheck -ErrorAction SilentlyContinue)) {
     Write-Host 'staticcheck ausente; instalando a versao usada pelo CI' -ForegroundColor Yellow
-    go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+    go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
     if ($LASTEXITCODE -ne 0) { return }
   }
   staticcheck ./...

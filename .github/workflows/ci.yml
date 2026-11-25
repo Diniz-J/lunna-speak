@@ -43,7 +43,7 @@ jobs:
       - name: staticcheck
         uses: dominikh/staticcheck-action@v1
         with:
-          version: "2025.1.1"
+          version: "2026.2.2"
           install-go: false
 
       - name: go build
@@ -112,7 +112,7 @@ jobs:
       # GOOS=windows; instalar com GOOS=windows geraria um .exe que o runner
       # Linux nao consegue executar.
       - name: instalar staticcheck
-        run: go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 
       - name: staticcheck (analisando windows/amd64)
         env:
@@ -154,7 +154,7 @@ jobs:
         run: go vet -tags malgo ./...
 
       - name: instalar staticcheck
-        run: go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 
       - name: staticcheck -tags malgo
         run: staticcheck -tags malgo ./...
@@ -167,6 +167,59 @@ jobs:
 
       - name: go test -tags malgo -race
         run: go test -tags malgo -race -count=1 ./internal/adapters/audio/...
+
+  # O build com a tag `wails`, compilado de forma CRUZADA para Windows.
+  #
+  # Sem este job, main_wails.go so seria compilado por quem rodasse
+  # scripts/build.ps1 -Wails num Windows -- ou seja, apodreceria em silencio
+  # ate o dia do release. Uma assinatura trocada no Wails, um import errado ou
+  # um padrao de embed quebrado passariam por todos os outros jobs.
+  #
+  # Roda em Linux com MinGW porque e mais barato que um runner Windows e pega
+  # exatamente a mesma classe de erro: o Wails usa cgo, e o cross-compiler
+  # resolve isso. O que ele NAO prova e que a janela abre -- isso exige
+  # WebView2 e uma sessao grafica, e esta no checklist manual.
+  wails:
+    name: Build com janela (tag wails, cruzado para Windows)
+    runs-on: ubuntu-latest
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "1"
+      CC: x86_64-w64-mingw32-gcc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: instalar o cross-compiler do windows
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64-win32
+
+      - name: go vet -tags wails
+        run: go vet -tags wails ./...
+
+      - name: instalar staticcheck
+        # Sem GOOS/GOARCH: instalar com eles geraria um .exe que o runner Linux
+        # nao executa. O binario e nativo; o ALVO da analise e que e Windows.
+        run: GOOS= GOARCH= CGO_ENABLED=0 go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+
+      - name: staticcheck -tags wails
+        run: staticcheck -tags wails ./...
+
+      # -H windowsgui e o que o build de release usa (scripts/build.ps1): sem
+      # ele o app de janela abriria um console preto junto.
+      - name: go build -tags wails (como no release)
+        run: go build -tags wails -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak.exe ./cmd/lunna-speak
+
+      - name: conferir que saiu um executavel de GUI do Windows
+        run: |
+          file /tmp/lunna-speak.exe
+          file /tmp/lunna-speak.exe | grep -q 'PE32+ executable (GUI) x86-64'
 
   # A janela principal num Chromium de verdade.
   #
