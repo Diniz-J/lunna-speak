@@ -25,8 +25,11 @@ type TranscribeRequest struct {
 type TranscribeResult struct {
 	Transcript domain.Transcript
 	ModelID    string
-	// ProcessingTime e o tempo medido pelo proprio motor, quando informado.
-	ProcessingTime int64 // milissegundos
+	// ProcessingTime e o tempo de inferencia em milissegundos, medido como o
+	// round-trip da chamada ao motor. Em loopback o custo de HTTP e
+	// desprezivel contra a inferencia, e medir no cliente nao depende de um
+	// campo do JSON que muda entre releases do whisper.cpp.
+	ProcessingTime int64
 }
 
 // Transcriber converte audio em texto.

@@ -151,6 +151,10 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
   próprio binário aparece no diagnóstico em vez de "falhou".
 - `parseResponse` isolado e testado contra JSON fixo — uma mudança de contrato
   no `/inference` quebra um teste, não a transcrição do usuário.
+- Uma recusa `4xx` do `/inference` (o sintoma típico de um **campo do
+  formulário** renomeado) carrega a mensagem do próprio binário para o `Hint`
+  do erro, com teste que falha se essa pista for perdida. Sem isso, o usuário
+  veria apenas "o motor recusou o pedido".
 - **Primeira tarefa ao integrar o binário real:** rodar
   `whisper-server --help` e conferir essas sete flags, uma por uma, antes de
   medir qualquer latência.

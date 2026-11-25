@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -88,11 +89,21 @@ type inferenceResponse struct {
 	} `json:"segments"`
 }
 
+// maxResponseBytes limita a leitura da resposta. Um verbose_json de 30 s de
+// fala tem alguns KB; o teto existe para que um servidor com defeito (ou um
+// binario trocado) nao consiga crescer a memoria do app sem limite.
+const maxResponseBytes = 8 << 20
+
+// maxErrorBodyBytes e quanto do corpo de uma resposta de erro vai para a
+// mensagem. O suficiente para o motor explicar o que recusou, sem despejar
+// uma pagina HTML inteira no log.
+const maxErrorBodyBytes = 2 << 10
+
 // Transcribe implementa ports.Transcriber.
 //
-// TODO(impl): montar o multipart, enviar e decodificar. O esqueleto deixa a
-// serializacao WAV, a montagem dos campos e o tratamento de erro ja definidos
-// para que a implementacao seja mecanica.
+// Uma transcricao por vez (ver o comentario de Client): o segundo pedido
+// concorrente recebe ErrEngineBusy em vez de ficar na fila, porque enfileirar
+// aqui so esconderia latencia de quem esta falando.
 func (c *Client) Transcribe(ctx context.Context, req ports.TranscribeRequest) (ports.TranscribeResult, error) {
 	if len(req.Segment.Samples) == 0 {
 		return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
@@ -114,6 +125,14 @@ func (c *Client) Transcribe(ctx context.Context, req ports.TranscribeRequest) (p
 		c.mu.Unlock()
 	}()
 
+	// Endpoint vazio = o supervisor ainda nao chamou SetEndpoint, ou seja o
+	// motor nao subiu. Falhar aqui, com o motivo certo, evita um POST para
+	// "/inference" (sem host) e um erro de URL que nao explica nada.
+	if endpoint == "" {
+		return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
+			"o motor de transcricao ainda nao esta de pe", domain.ErrEngineUnavailable)
+	}
+
 	body, contentType, err := c.buildForm(req)
 	if err != nil {
 		return ports.TranscribeResult{}, err
@@ -125,12 +144,78 @@ func (c *Client) Transcribe(ctx context.Context, req ports.TranscribeRequest) (p
 	}
 	httpReq.Header.Set("Content-Type", contentType)
 
-	_ = httpReq
-	_ = modelID
-	// TODO(impl): c.http.Do(httpReq), checar status, decodificar
-	// inferenceResponse e converter em ports.TranscribeResult (ver parseResponse).
-	return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
-		"cliente HTTP do whisper-server ainda nao implementado", domain.ErrNotImplemented)
+	inicio := time.Now()
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		// Cancelamento do usuario (soltou o atalho, apertou Esc) nao e falha
+		// do motor: a UI trata os dois de formas diferentes.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.Canceled) {
+				return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
+					"ditado cancelado", domain.ErrCanceled)
+			}
+			return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
+				"o motor nao respondeu dentro do tempo limite", domain.ErrEngineUnavailable)
+		}
+		return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
+			"o motor nao respondeu", fmt.Errorf("%w: %v", domain.ErrEngineUnavailable, err))
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return ports.TranscribeResult{}, statusError(resp)
+	}
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return ports.TranscribeResult{}, domain.Wrap("whisper.Transcribe",
+			"a resposta do motor foi interrompida", fmt.Errorf("%w: %v", domain.ErrEngineUnavailable, err))
+	}
+
+	res, err := parseResponse(raw, modelID)
+	if err != nil {
+		return ports.TranscribeResult{}, err
+	}
+	// Round-trip em loopback: o custo de HTTP e de ordem de microssegundos
+	// contra centenas de milissegundos de inferencia, entao isto mede o motor
+	// com fidelidade suficiente. Vem daqui, e nao de um campo do JSON, porque
+	// os nomes de campo variam entre releases do whisper.cpp (RISCOS.md, R-11).
+	res.ProcessingTime = time.Since(inicio).Milliseconds()
+	return res, nil
+}
+
+// statusError traduz uma resposta nao-200 em erro de dominio, carregando o
+// comeco do corpo: quando o whisper-server recusa um campo do formulario (o
+// risco R-11), a explicacao dele e a unica pista util.
+func statusError(resp *http.Response) error {
+	detalhe, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	msg := strings.TrimSpace(string(detalhe))
+	if msg != "" {
+		msg = "; o motor respondeu: " + strings.Join(strings.Fields(msg), " ")
+	}
+
+	switch {
+	case resp.StatusCode == http.StatusServiceUnavailable:
+		// 503 no whisper-server e "ainda carregando o modelo". E transitorio:
+		// o proximo ditado tende a funcionar, e a UI nao deve tratar como
+		// motor quebrado.
+		return domain.Wrap("whisper.Transcribe",
+			"o motor ainda esta carregando o modelo"+msg, domain.ErrEngineUnavailable)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return domain.Wrap("whisper.Transcribe",
+			"o motor esta ocupado"+msg, domain.ErrEngineBusy)
+	case resp.StatusCode >= 400 && resp.StatusCode < 500:
+		// 4xx e culpa do pedido, nao do audio: quase sempre um campo do
+		// formulario que o binario desta release nao conhece.
+		return domain.Wrap("whisper.Transcribe",
+			"o motor recusou o pedido ("+resp.Status+")"+msg, domain.ErrEngineUnavailable)
+	default:
+		return domain.Wrap("whisper.Transcribe",
+			"o motor falhou ("+resp.Status+")"+msg, domain.ErrEngineUnavailable)
+	}
 }
 
 // buildForm monta o multipart/form-data esperado pelo whisper-server.

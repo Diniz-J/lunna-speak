@@ -23,7 +23,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `events` | política de backpressure, `Seq` monotônico, concorrência, `Notify` não bloqueante | 30 eventos/s é onde um bug de fila aparece |
 | `hotkey/win32` | `ParseCombo` e `Describe` | o parser é puro: roda em Linux e cobre o que o usuário digita errado |
 | `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo` |
-| `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse` | o formato do WAV e o JSON do servidor são contratos externos |
+| `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse`, e o cliente HTTP contra `httptest` | o formato do WAV e o JSON do servidor são contratos externos |
 | `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
 | `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa | se a ordem inverter, `cube` come o início de `cube cuttle` |
@@ -52,6 +52,28 @@ sem arquivo de banco:
 | `TestModoPromptLigaPeloAppEmFoco` | `WindowsTerminal.exe` em foco ⇒ modo prompt |
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
+
+### Testes do cliente HTTP, contra um servidor de verdade
+
+`client_test.go` exercita `Transcribe` contra um `httptest.Server`, não contra
+um `http.RoundTripper` falso. A diferença importa: parte do que se quer provar
+é a **serialização do multipart**, e um transporte falso devolveria o corpo que
+o próprio teste montou, sem nunca provar que ele é parseável do outro lado. O
+handler chama `ParseMultipartForm` e confere que o `file` é um RIFF/WAVE de
+verdade, com o tamanho exato esperado.
+
+| Teste | O que prova |
+|---|---|
+| `TestTranscribeEnviaOMultipartEsperado` | `file` é WAV válido, e `language`, `prompt`, `temperature`, `threads` e `response_format=verbose_json` chegam como o binário espera |
+| `TestTranscribeMedeOTempoDeInferencia` | `ProcessingTime` é o round-trip real, não zero nem lixo |
+| `TestTranscribeSemEndpointNaoTentaFalarComNinguem` | sem `SetEndpoint` (motor não subiu) falha com motivo claro, sem POST para uma URL sem host |
+| `TestTranscribe503EhMotorCarregando` | `503` é "carregando o modelo" — transitório, não motor quebrado |
+| `TestTranscribe4xxTrazAMensagemDoMotor` | a recusa do binário aparece no `Hint`; é a única pista quando um campo do formulário muda de nome (R-11) |
+| `TestTranscribe429EhOcupado` | `429` vira `ErrEngineBusy`, não `ErrEngineUnavailable` |
+| `TestTranscribeCancelamentoNaoEhFalhaDoMotor` | cancelar dá `ErrCanceled`; a UI trata diferente de falha |
+| `TestTranscribeTimeoutEhMotorIndisponivel` | e timeout **não** vira cancelamento |
+| `TestTranscribeRecusaChamadaConcorrente` | o segundo pedido simultâneo recebe `ErrEngineBusy` na hora, e o cliente volta a aceitar depois |
+| `TestSetEndpointRedirecionaOProximoPedido` | a porta nova do supervisor passa a valer, com barra final tolerada |
 
 ### Testes do supervisor do motor, com processo filho de verdade
 
