@@ -92,21 +92,47 @@ body.overlay {
   filter: drop-shadow(0 0 calc(14px + var(--voz, 0) * 20px) var(--accent-soft));
 }
 
-/* O "pop" do fim: a transcrição chegou.
-   
-   Usa a animação do sistema (shared/base.css), para ser o MESMO gesto que a
-   lua da janela principal faz no mesmo evento. O anel sai junto, e é o que
-   avisa quem não está olhando o pop-up -- que é o caso normal, já que o
-   ditado acontece com o usuário trabalhando em outra janela. */
+/*
+  O "POP" DO FIM: a transcrição chegou.
+
+  Este não é o mesmo gesto da ENTRADA, e a diferença é proposital. A entrada
+  (`pop`, em shared/base.css) começa em opacity 0 porque o elemento está
+  CHEGANDO. Aqui a lua já está na tela: começar do zero a faz piscar, e um
+  piscar lê como falha de desenho, não como comemoração.
+
+  O gesto tem três tempos, que é o que separa um "estalo" de um zoom:
+
+    1. ANTECIPAÇÃO (16%) -- recua para 0,92. É o movimento contrário que dá
+       peso ao que vem depois; sem ele a lua só incha;
+    2. ESTOURO (46%) -- vai a 1,18 e o brilho abre junto, do --accent-soft ao
+       --accent-line. Luz e escala no mesmo quadro, não em sequência;
+    3. ASSENTAMENTO (70% e 86%) -- passa de 1 para baixo, volta por cima e
+       para. Duas oscilações decrescentes, que é como uma massa com mola
+       realmente para.
+
+  440ms, e não os 250ms da entrada: a entrada é um aviso de que algo apareceu,
+  isto é a recompensa do ciclo inteiro. Cortar aqui economiza um tempo que
+  ninguém está esperando.
+*/
 .overlay-card.pop .marca-icone {
-  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  animation: estalo 440ms cubic-bezier(.3, .72, .36, 1) both;
   transform-origin: center;
+}
+
+@keyframes estalo {
+  0%   { transform: scale(1);     filter: drop-shadow(0 0 14px var(--accent-soft)); }
+  16%  { transform: scale(.92);   filter: drop-shadow(0 0 10px var(--accent-soft)); }
+  46%  { transform: scale(1.18);  filter: drop-shadow(0 0 34px var(--accent-line)); }
+  70%  { transform: scale(.975);  filter: drop-shadow(0 0 20px var(--accent-soft)); }
+  86%  { transform: scale(1.014); }
+  100% { transform: scale(1);     filter: drop-shadow(0 0 14px var(--accent-soft)); }
 }
 
 /* O anel. Em ::after da arte para não precisar de mais um elemento -- no
    pop-up, NADA pode ser focável (R-01), e um elemento a menos é um risco a
    menos de alguém o tornar interativo depois. */
-.overlay-arte::after {
+.overlay-arte::after,
+.overlay-arte::before {
   content: "";
   position: absolute;
   width: 52px;
@@ -116,14 +142,47 @@ body.overlay {
   opacity: 0;
   pointer-events: none;
 }
-/* O anel dura um pouco mais que o pop, de propósito: ele sai de dentro da lua
-   e continua depois que ela já assentou, que é o que faz o gesto parecer uma
-   onda saindo dali e não dois efeitos simultâneos. */
-.overlay-card.pop .overlay-arte::after { animation: anel 420ms ease-out; }
+/* O segundo anel é mais fino: ele é o eco do primeiro, não um gêmeo. */
+.overlay-arte::before { border-width: 1px; }
+/*
+  OS ANÉIS -- a onda que sai da lua.
+
+  São DOIS, defasados, e isso é o que faz a coisa parecer uma onda em vez de
+  um círculo crescendo: o segundo sai quando o primeiro já está sumindo, e o
+  olho junta os dois num movimento só.
+
+  O LIMITE DE 1,78x É GEOMETRIA, NÃO GOSTO. A coluna da arte tem 62px e o
+  cartão tem `overflow: hidden` com 16px de padding: um anel maior que isso é
+  CORTADO na borda esquerda. A versão anterior ia a 2,1x -- 109px de diâmetro
+  contra 16px de folga -- e metade do gesto desaparecia sem que nada no código
+  indicasse por quê. Em 1,78x (93px) ele cabe inteiro.
+
+  Começam um pouco MENORES que a lua (0,86 e 0,8) para parecerem sair de
+  dentro dela, e não de uma borda que já estava ali.
+*/
+.overlay-card.pop .overlay-arte::after { animation: anel 520ms cubic-bezier(.16, .8, .3, 1) both; }
+.overlay-card.pop .overlay-arte::before { animation: anel 520ms cubic-bezier(.16, .8, .3, 1) 110ms both; }
 
 @keyframes anel {
-  0%   { opacity: .55; transform: scale(1); }
-  100% { opacity: 0;   transform: scale(2.1); }
+  0%   { opacity: 0;   transform: scale(.86); }
+  18%  { opacity: .6; }
+  100% { opacity: 0;   transform: scale(1.78); }
+}
+
+/*
+  A TRANSCRIÇÃO TAMBÉM ENTRA.
+
+  É ela o resultado do ciclo -- a lua só anuncia. Trocar o texto sem transição
+  enquanto a lua faz um gesto elaborado ao lado deixa o olho no lugar errado.
+  Subir 7px e aparecer, com um atraso pequeno, põe os dois no mesmo compasso.
+
+  `both` para o texto não piscar no estado final antes de a animação começar.
+*/
+.overlay-card.pop .overlay-text { animation: entrar-texto 340ms ease-out 70ms both; }
+
+@keyframes entrar-texto {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 /*

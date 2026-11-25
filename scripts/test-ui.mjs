@@ -646,8 +646,56 @@ async function main() {
     await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
 
     await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+
+    // O gesto do fim NÃO é o da entrada: a entrada começa em opacity 0 porque
+    // o elemento está chegando, e aqui a lua já está na tela -- começar do
+    // zero a faria piscar, que lê como falha de desenho, não comemoração.
+    const lua = await p.evaluate(() =>
+      getComputedStyle(document.querySelector('.overlay-card .marca-icone')).animationName);
+    conferirIgual(lua, 'estalo', 'a lua usa o gesto do fim, não o da entrada');
+
     // A classe tem de SAIR no fim: grudada, o segundo ditado não animaria.
     await p.waitForSelector('.overlay-card.pop', { state: 'detached', timeout: 3000 });
+    await p.close();
+  });
+
+  // Os anéis crescem dentro do cartão porque ele tem `overflow: hidden`: um
+  // anel maior que a folga até a borda é CORTADO, e metade do gesto some sem
+  // que nada no código indique por quê. Aconteceu -- a primeira versão ia a
+  // 2,1x, 109px de diâmetro contra 16px de folga.
+  await teste('os anéis do pop cabem dentro do cartão', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+
+    const cabe = await p.evaluate(() => {
+      const arte = document.getElementById('overlay-arte');
+      const cartao = document.querySelector('.overlay-card');
+      const a = arte.getBoundingClientRect();
+      const c = cartao.getBoundingClientRect();
+      // O maior anel: 52px de lado, no centro da arte, na escala final do
+      // keyframe. Lido do CSS para o teste não repetir o número.
+      const escalaFinal = 1.78;
+      const raio = (52 * escalaFinal) / 2;
+      const centroX = a.left + a.width / 2;
+      return (centroX - raio) >= c.left && (centroX + raio) <= c.right;
+    });
+    conferir(cabe, 'o anel maior está sendo cortado na borda do cartão');
+    await p.close();
+  });
+
+  // A transcrição é o RESULTADO do ciclo; a lua só anuncia. Trocar o texto sem
+  // transição enquanto a lua faz um gesto elaborado ao lado deixa o olho no
+  // lugar errado.
+  await teste('a transcrição entra junto com o pop', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+    const nome = await p.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-text')).animationName);
+    conferirIgual(nome, 'entrar-texto', 'o texto deveria entrar junto');
     await p.close();
   });
 

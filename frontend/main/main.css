@@ -234,13 +234,22 @@ body[data-state="transcribing"] .hero-lua {
 
 /* O "pop" do fim: a transcrição chegou.
 
-   Usa a animação do sistema (shared/base.css), a mesma do pop-up: dois gestos
-   diferentes para o mesmo evento seriam pior que nenhum. Fica na lua de
-   dentro, e não no contêiner, porque é ele que está levitando -- as duas
-   regras na mesma propriedade fariam uma anular a outra. */
+   O MESMO gesto do pop-up, com os mesmos três tempos -- antecipação, estouro,
+   assentamento. Dois gestos diferentes para o mesmo evento seriam pior que
+   nenhum. Fica na lua de dentro, e não no contêiner, porque é ele que leva a
+   levitação: as duas regras na mesma propriedade fariam uma anular a outra. */
 .hero-lua.pop .marca-icone {
-  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  animation: estalo 440ms cubic-bezier(.3, .72, .36, 1) both;
   transform-origin: center;
+}
+
+@keyframes estalo {
+  0%   { transform: scale(1);    filter: drop-shadow(0 0 22px var(--accent-soft)); }
+  16%  { transform: scale(.92);  filter: drop-shadow(0 0 14px var(--accent-soft)); }
+  46%  { transform: scale(1.18); filter: drop-shadow(0 0 46px var(--accent-line)); }
+  70%  { transform: scale(.975); filter: drop-shadow(0 0 30px var(--accent-soft)); }
+  86%  { transform: scale(1.014); }
+  100% { transform: scale(1);    filter: drop-shadow(0 0 22px var(--accent-soft)); }
 }
 
 /* As teclas grandes: a peça central da tela. */

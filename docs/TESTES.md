@@ -218,6 +218,9 @@ porque o que vem depois é a quietude.
 | Teste | O que prova |
 |---|---|
 | `o cartão entra com a animação elástica ao gravar` | o pop-up **chega** em vez de surgir pronto por cima do trabalho; a classe sai sozinha, senão a gravação seguinte não animaria |
+| `transcript.final dispara o pop e a classe sai sozinha` | o gesto do fim (`estalo`) **não** é o da entrada (`pop`): a entrada começa em `opacity 0` porque o elemento está chegando, e a lua já está na tela — começar do zero a faria piscar |
+| `os anéis do pop cabem dentro do cartão` | o cartão tem `overflow: hidden`; um anel maior que a folga é cortado e metade do gesto some. A primeira versão ia a 2,1× — 109 px de diâmetro contra 16 px de folga |
+| `a transcrição entra junto com o pop` | o texto é o **resultado** do ciclo, a lua só anuncia; trocá-lo sem transição ao lado de um gesto elaborado deixa o olho no lugar errado |
 | `a lua levita enquanto a pessoa fala` | ciclo, curva e repetição conferidos no estilo computado, não no arquivo |
 | `a lua continua levitando enquanto transcreve` | o motor trabalhando ainda é "algo acontecendo"; o usuário precisa saber que não travou |
 | `parado, a lua não se mexe` | no ocioso, e de volta ao ocioso depois de colar |
