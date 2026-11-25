@@ -5,7 +5,11 @@ package win32
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
+	"time"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/ports"
@@ -114,31 +118,183 @@ func (l *Listener) finish(err error) {
 // Events implementa ports.HotkeyListener.
 func (l *Listener) Events() <-chan ports.HotkeyEvent { return l.events }
 
+// registro guarda um atalho ativo e o estado do push-to-talk dele.
+type registro struct {
+	id    int
+	combo Combo
+	// segurada marca que o press ja foi publicado e estamos esperando o
+	// release via GetAsyncKeyState.
+	segurada bool
+}
+
 // Run implementa ports.HotkeyListener.
 //
-// TODO(impl): esta e a parte mais sensivel do adaptador. Passos:
+// Este laco e o unico lugar do adaptador que chama Win32, e e de proposito:
+// RegisterHotKey vincula o atalho ao THREAD que chamou, e os WM_HOTKEY chegam
+// na fila desse thread. Register/Unregister apenas enfileiram pedidos para ca.
 //
-//  1. runtime.LockOSThread() + defer runtime.UnlockOSThread(): RegisterHotKey e
-//     a fila de mensagens pertencem a ESTE thread do SO.
-//  2. laco com PeekMessageW(..., PM_REMOVE) + espera curta
-//     (MsgWaitForMultipleObjects com o timeout de pollMillis), para atender ao
-//     mesmo tempo: mensagens do Windows, pedidos de registro e o polling de
-//     release.
-//  3. ao receber WM_HOTKEY (0x0312): identificar a acao pelo id registrado,
-//     publicar KindPressed e marcar a tecla como "segurada".
-//  4. enquanto houver tecla segurada: a cada pollMillis, GetAsyncKeyState(vk);
-//     quando o bit 0x8000 cair, publicar KindReleased.
-//  5. no encerramento: UnregisterHotKey de todos os ids.
+// O laco atende tres coisas ao mesmo tempo, e e isso que dita o desenho:
 //
-// Observacao: NAO usar GetMessageW, que bloqueia sem timeout e impediria o
-// polling do release.
+//  1. mensagens do Windows (os WM_HOTKEY);
+//  2. pedidos de registro vindos de outras goroutines;
+//  3. o polling do release, porque RegisterHotKey nao gera evento de "soltou".
+//
+// Por isso a espera e MsgWaitForMultipleObjectsEx com timeout de pollMillis, e
+// nao GetMessageW: GetMessageW bloqueia sem timeout e mataria os itens 2 e 3.
 func (l *Listener) Run(ctx context.Context) (err error) {
 	// Sinaliza o encerramento em qualquer saida, para nenhum send() ficar
-	// travado esperando uma resposta que nao vira mais. Quando Run ganhar corpo,
-	// o laco deve devolver o erro real de setup/encerramento por esta via.
+	// travado esperando uma resposta que nao vira mais.
 	defer func() { l.finish(err) }()
-	return domain.Wrap("win32.Run",
-		"listener de atalhos globais ainda nao implementado", domain.ErrNotImplemented)
+
+	// O atalho e a fila de mensagens pertencem a este thread do SO. Sem o
+	// lock, o runtime do Go poderia mover a goroutine para outro thread entre
+	// duas iteracoes, e os WM_HOTKEY ficariam numa fila que ninguem le.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	registros := map[ports.HotkeyAction]*registro{}
+	proximoID := 1
+	defer func() {
+		for _, r := range registros {
+			unregisterHotKey(r.id)
+		}
+	}()
+
+	for {
+		// Cancelamento tem prioridade: checado antes de qualquer trabalho.
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		// 1. Pedidos de registro. Drenados sem bloquear: este thread nao pode
+		// parar para esperar, senao as mensagens do Windows acumulam.
+		for atendeu := true; atendeu; {
+			select {
+			case req := <-l.requests:
+				req.reply <- l.atender(req, registros, &proximoID)
+			default:
+				atendeu = false
+			}
+		}
+
+		// 2. Mensagens do Windows. Drenadas por completo a cada volta: uma
+		// mensagem deixada na fila atrasaria o press do push-to-talk.
+		var m msgBuf
+		for peekMessage(&m) {
+			switch m.message() {
+			case wmHotkey:
+				// O wParam do WM_HOTKEY e o id que passamos a RegisterHotKey.
+				l.pressionou(int(m.wParam()), registros)
+			case wmQuit:
+				return nil
+			}
+		}
+
+		// 3. Polling do release. Vem depois do Peek porque um press recebido
+		// agora deve ser verificado nesta mesma volta: se o usuario deu um
+		// toque curtissimo, a tecla pode ja ter subido.
+		l.verificarReleases(registros)
+
+		// 4. Espera. Acorda por mensagem nova, por mensagem ja na fila
+		// (MWMO_INPUTAVAILABLE) ou por timeout. O timeout e o que define a
+		// resolucao do release, e entra no orcamento de latencia
+		// (docs/BENCHMARK.md).
+		esperarMensagem(uint32(l.pollMillis))
+	}
+}
+
+// atender executa um pedido de registro no thread correto.
+func (l *Listener) atender(req registerRequest, registros map[ports.HotkeyAction]*registro, proximoID *int) error {
+	acao := req.binding.Action
+
+	if req.unregister {
+		r, ok := registros[acao]
+		if !ok {
+			// Desregistrar o que nao esta registrado e sucesso: o estado
+			// desejado (nenhum atalho para esta acao) ja vale.
+			return nil
+		}
+		unregisterHotKey(r.id)
+		delete(registros, acao)
+		return nil
+	}
+
+	combo, err := ParseCombo(req.binding.Combo)
+	if err != nil {
+		return err
+	}
+
+	// Re-registrar a mesma acao substitui: e o que acontece quando o usuario
+	// troca o atalho nas configuracoes. O antigo sai primeiro, senao o novo
+	// poderia falhar por conflito com ele mesmo.
+	if antigo, ok := registros[acao]; ok {
+		unregisterHotKey(antigo.id)
+		delete(registros, acao)
+	}
+
+	id := *proximoID
+	if err := registerHotKey(id, combo.Modifiers, combo.VK); err != nil {
+		// O erro tipico aqui e ERROR_HOTKEY_ALREADY_REGISTERED: outro programa
+		// (ou outra instancia do Lunna) tem a combinacao. Merece erro proprio
+		// porque a acao do usuario e clara — escolher outro atalho.
+		if errors.Is(err, windows.ERROR_HOTKEY_ALREADY_REGISTERED) {
+			return domain.Wrap("win32.Register",
+				"o atalho "+combo.Raw+" ja esta em uso por outro programa", domain.ErrHotkeyConflict)
+		}
+		return domain.Wrap("win32.Register",
+			"nao foi possivel registrar o atalho "+combo.Raw, err)
+	}
+	*proximoID++
+	registros[acao] = &registro{id: id, combo: combo}
+	return nil
+}
+
+// pressionou publica o press e arma a deteccao do release.
+func (l *Listener) pressionou(id int, registros map[ports.HotkeyAction]*registro) {
+	for acao, r := range registros {
+		if r.id != id {
+			continue
+		}
+		// MOD_NOREPEAT (posto por ParseCombo) evita enxurrada de WM_HOTKEY com
+		// a tecla segurada. Mesmo assim guardamos o estado: se um segundo
+		// press chegar com a tecla ainda marcada como segurada, ignoramos, em
+		// vez de publicar dois presses para um unico toque.
+		if r.segurada {
+			return
+		}
+		r.segurada = true
+		l.publicar(ports.HotkeyEvent{Action: acao, Kind: ports.KindPressed, At: time.Now()})
+		return
+	}
+}
+
+// verificarReleases consulta o estado fisico das teclas seguradas.
+func (l *Listener) verificarReleases(registros map[ports.HotkeyAction]*registro) {
+	for acao, r := range registros {
+		if !r.segurada || teclaPressionada(r.combo.VK) {
+			continue
+		}
+		r.segurada = false
+		l.publicar(ports.HotkeyEvent{Action: acao, Kind: ports.KindReleased, At: time.Now()})
+	}
+}
+
+// publicar entrega o evento sem NUNCA bloquear.
+//
+// Travar aqui pararia o bombeamento de mensagens do Windows, e o sistema
+// trataria o processo como "nao respondendo" — bem pior que perder um evento.
+// O contrato de ports.HotkeyListener autoriza o descarte explicitamente.
+func (l *Listener) publicar(ev ports.HotkeyEvent) {
+	l.mu.Lock()
+	fechado := l.closed
+	l.mu.Unlock()
+	if fechado {
+		return
+	}
+	select {
+	case l.events <- ev:
+	default:
+	}
 }
 
 // Close implementa ports.HotkeyListener.
