@@ -92,6 +92,18 @@ duração já fazia, e o recorte passou a alimentá-lo.
 Os dois testes foram verificados por mutação: desligar o recorte faz o motor
 ser chamado com o silêncio inteiro, e os dois reprovam.
 
+**Uma armadilha do fake de áudio**, que só apareceu no Windows sob `-race`: ele
+tem um buffer **pré-fabricado**, e o `Stop` descarta o que ainda não enviou. Um
+microfone de verdade não tem áudio futuro para perder — "parar" significa que
+não existe som depois daquele ponto — e o `recordLoop` de produção drena o
+canal corretamente. Mas num teste que sintetiza 1,3 s e solta o atalho em
+seguida, os últimos quadros somem conforme a velocidade da máquina.
+
+O sintoma foi exato: **40 ms a menos, dois quadros, o tamanho do buffer do
+canal.** O fake ganhou `Drained()`, e o teste espera por ele antes de soltar o
+atalho. A alternativa — afrouxar a asserção de 500 ms para 450 — teria feito o
+teste passar sem testar o que ele diz testar.
+
 #### O toque acidental no atalho
 
 > `toque acidental no atalho não vai ao motor` · `toque acidental não reclama`

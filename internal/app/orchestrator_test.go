@@ -473,6 +473,18 @@ func TestOSilencioDasPontasNaoChegaAoMotor(t *testing.T) {
 
 	h.hot.PressDictate()
 	h.waitState(domain.StateRecording)
+	// ESPERA O FAKE ENTREGAR TUDO antes de soltar o atalho.
+	//
+	// Este fake tem um buffer pre-fabricado e o Stop descarta o que ainda nao
+	// enviou; um microfone de verdade nao tem audio futuro para perder. Sem a
+	// espera, os ultimos quadros somem conforme a velocidade da maquina -- foi
+	// assim que este teste passou no Linux e reprovou no Windows sob -race,
+	// com 40 ms a menos, exatamente dois quadros.
+	select {
+	case <-h.audio.Drained():
+	case <-time.After(2 * time.Second):
+		t.Fatal("o audio falso nao terminou de ser entregue")
+	}
 	h.hot.ReleaseDictate()
 	h.waitState(domain.StateIdle)
 
