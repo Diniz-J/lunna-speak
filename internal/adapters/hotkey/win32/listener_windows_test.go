@@ -20,9 +20,33 @@ import (
 // entrada fisica, e o release depende do press. Isso fica em docs/TESTES.md
 // como teste manual (itens A1, A2, A4, A5 e A6).
 
-// comboDeTeste usa F24, que nenhum programa comum registra: um teste nao deve
-// disputar o atalho de ninguem.
-const comboDeTeste = "ctrl+alt+f24"
+// Combos de teste: F15/F16 com os tres modificadores.
+//
+// A escolha e restrita pelo PARSER, nao pelo Win32. F17-F24 existem como
+// virtual-key e ninguem os registra -- seriam ideais aqui --, mas keyNames
+// para em f16 de proposito, porque nao existem em teclado comum. Estender a
+// API publica para servir um teste seria o teste ditando o produto.
+//
+// Com ctrl+alt+shift a chance de colisao e minima; e se houver, os testes que
+// esperam sucesso dao Skip com o motivo em vez de falhar (ver registrar).
+const (
+	comboDeTeste     = "ctrl+alt+shift+f16"
+	comboAlternativo = "ctrl+alt+shift+f15"
+)
+
+// registrar faz o Register e separa "o ambiente nao deixa" de "o adaptador
+// esta errado": um combo tomado por outro programa nesta maquina e motivo de
+// Skip, nao de falha.
+func registrar(t *testing.T, l *Listener, acao ports.HotkeyAction, combo string) {
+	t.Helper()
+	err := l.Register(context.Background(), ports.Binding{Action: acao, Combo: combo})
+	if errors.Is(err, domain.ErrHotkeyConflict) {
+		t.Skipf("o combo %s esta tomado por outro programa nesta maquina", combo)
+	}
+	if err != nil {
+		t.Fatalf("Register(%s): %v", combo, err)
+	}
+}
 
 // rodando sobe o Run numa goroutine e garante, no fim do teste, que ele
 // encerra limpo quando o ctx e cancelado.
@@ -50,9 +74,7 @@ func TestRegistraEDesregistra(t *testing.T) {
 	rodando(t, l)
 	ctx := context.Background()
 
-	if err := l.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste}); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	registrar(t, l, ports.ActionDictate, comboDeTeste)
 	if err := l.Unregister(ctx, ports.ActionDictate); err != nil {
 		t.Fatalf("Unregister: %v", err)
 	}
@@ -70,9 +92,7 @@ func TestComboJaTomadoDaConflito(t *testing.T) {
 	rodando(t, primeiro)
 	ctx := context.Background()
 
-	if err := primeiro.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste}); err != nil {
-		t.Fatalf("o primeiro registro deveria passar: %v", err)
-	}
+	registrar(t, primeiro, ports.ActionDictate, comboDeTeste)
 
 	segundo := New(15)
 	rodando(t, segundo)
@@ -94,14 +114,12 @@ func TestReRegistrarAMesmaAcaoSubstitui(t *testing.T) {
 	rodando(t, l)
 	ctx := context.Background()
 
-	if err := l.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste}); err != nil {
-		t.Fatalf("primeiro Register: %v", err)
-	}
+	registrar(t, l, ports.ActionDictate, comboDeTeste)
 	// O MESMO combo, de novo: so passa se o antigo foi desregistrado antes.
 	if err := l.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste}); err != nil {
 		t.Fatalf("re-registrar o mesmo combo deveria substituir, got %v", err)
 	}
-	if err := l.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: "ctrl+alt+f23"}); err != nil {
+	if err := l.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboAlternativo}); err != nil {
 		t.Fatalf("trocar o combo deveria passar: %v", err)
 	}
 }
@@ -146,9 +164,7 @@ func TestRegisterDepoisDoRunEncerrarFalhaNaHora(t *testing.T) {
 	go func() { parou <- l.Run(ctx) }()
 
 	// Garante que o Run entrou no laco antes de cancelar.
-	if err := l.Register(context.Background(), ports.Binding{Action: ports.ActionCancel, Combo: comboDeTeste}); err != nil {
-		t.Fatalf("Register inicial: %v", err)
-	}
+	registrar(t, l, ports.ActionCancel, comboDeTeste)
 	cancel()
 	select {
 	case err := <-parou:
@@ -183,9 +199,7 @@ func TestRunLiberaOsAtalhosAoSair(t *testing.T) {
 	parou := make(chan error, 1)
 	go func() { parou <- primeiro.Run(ctx) }()
 
-	if err := primeiro.Register(context.Background(), ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste}); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
+	registrar(t, primeiro, ports.ActionDictate, comboDeTeste)
 	cancel()
 	select {
 	case <-parou:
