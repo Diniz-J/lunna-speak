@@ -105,7 +105,7 @@ por tag `v*` (ou manualmente).
 tag v1.2.3
   → testes
   → scripts/build.ps1 -Version 1.2.3   (ldflags com versão e commit)
-  → scripts/fetch-whisper-server.ps1 -Variant cpu
+  → scripts/fetch-whisper-server.ps1 -Variant cpu   (v1.9.2, hash conferido)
   → scripts/package.ps1                (ISCC → dist/installer)
   → SHA256SUMS.txt
   → upload-artifact + release em DRAFT
@@ -150,7 +150,7 @@ atualizador próprio.
 [ ] CHANGELOG atualizado
 [ ] scripts/check.ps1 -Race verde
 [ ] scripts/update-model-hashes.ps1 rodado se os pesos mudaram
-[ ] versão do whisper.cpp fixada em fetch-whisper-server.ps1
+[ ] versão do whisper.cpp fixada em fetch-whisper-server.ps1, com hash em KnownHashes
 [ ] tag vX.Y.Z criada e enviada
 [ ] workflow de release concluído, release em rascunho
 [ ] checklist manual de TESTES.md executado sobre o instalador gerado

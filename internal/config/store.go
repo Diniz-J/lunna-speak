@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -257,6 +258,50 @@ func ModelsDir(cfg Config, dataDir string) string {
 		return cfg.Model.Dir
 	}
 	return filepath.Join(dataDir, "models")
+}
+
+// EnginePath resolve o caminho do executavel do whisper-server.
+//
+// Vazio em whisper.binaryPath significa "o que veio com a instalacao":
+// <diretorio do executavel>/engine/whisper-server[.exe]. O padrao nao e um
+// palpite, e o layout que o proprio projeto produz -- o instalador embarca o
+// motor em engine\, e e para la que scripts/fetch-whisper-server.ps1 extrai.
+//
+// RELATIVO AO EXECUTAVEL, NAO AO DIRETORIO CORRENTE. Um padrao dependente do
+// cwd daria um app que acha o motor quando aberto de um jeito e nao acha
+// quando aberto de outro -- atalho do menu iniciar, autostart no login,
+// duplo clique no explorador. `go build` no repositorio deixa o exe na raiz,
+// onde engine\ tambem fica, entao o desenvolvimento normal continua
+// funcionando; `go run` compila para um diretorio temporario e ai e preciso
+// LUNNA_WHISPER_BINARY_PATH.
+//
+// O diretorio de DADOS nao serve para isto, e e por isso que esta funcao nao
+// recebe dataDir como as vizinhas: banco e modelos sao do usuario e crescem,
+// e vao para %LOCALAPPDATA%; o motor e parte do programa instalado, tem a
+// versao casada com o codigo e e substituido junto com ele.
+func EnginePath(cfg Config) (string, error) {
+	if cfg.Whisper.BinaryPath != "" {
+		return cfg.Whisper.BinaryPath, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", domain.Wrap("config.EnginePath",
+			"nao foi possivel localizar o proprio executavel para derivar o caminho do motor", err)
+	}
+	return filepath.Join(filepath.Dir(exe), "engine", EngineBinaryName()), nil
+}
+
+// EngineBinaryName e o nome do executavel do whisper-server na plataforma
+// atual.
+//
+// O alvo do produto e Windows. O nome sem extensao existe porque o projeto
+// compila e roda os testes em Linux (ver docs/TESTES.md), e porque o
+// whisper.cpp nomeia o alvo `whisper-server` em todas as plataformas.
+func EngineBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "whisper-server.exe"
+	}
+	return "whisper-server"
 }
 
 // String devolve a configuracao como JSON indentado, util no diagnostico.

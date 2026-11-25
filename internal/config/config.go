@@ -93,7 +93,9 @@ type Model struct {
 
 // Whisper configura o processo filho e o cliente HTTP.
 type Whisper struct {
-	// BinaryPath e o caminho do whisper-server.exe. Vazio = <InstallDir>/engine.
+	// BinaryPath e o caminho do whisper-server.exe. Vazio = o motor que veio
+	// com a instalacao, resolvido por EnginePath; o comentario dela explica
+	// por que o padrao e relativo ao executavel.
 	BinaryPath string `json:"binaryPath"`
 	// Host sempre 127.0.0.1: o servidor nao deve escutar em interface externa.
 	Host string `json:"host"`
@@ -102,7 +104,11 @@ type Whisper struct {
 	// Threads 0 = NumCPU/2, que e o que da melhor latencia sem travar a maquina.
 	Threads int `json:"threads"`
 	// GPU: "auto" tenta a aceleracao disponivel no binario e cai para CPU;
-	// "off" forca CPU; "cuda"/"vulkan" exigem o binario correspondente.
+	// "off" forca CPU (--no-gpu); "cuda" exige o pacote cublas.
+	//
+	// "auto" e "cuda" produzem HOJE a mesma linha de comando, porque quem
+	// decide a aceleracao e o pacote baixado. O valor existe para a UI saber
+	// qual pacote buscar, e nao para mudar as flags.
 	GPU string `json:"gpu"`
 	// Temperature 0 = deterministico.
 	Temperature float32 `json:"temperature"`

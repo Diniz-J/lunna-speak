@@ -32,9 +32,14 @@ func (e *ValidationError) Error() string {
 func (e *ValidationError) Unwrap() error { return domain.ErrInvalidConfig }
 
 var (
-	validMethods   = []string{"paste", "type"}
-	validModes     = []string{"prose", "prompt"}
-	validGPU       = []string{"auto", "off", "cuda", "vulkan"}
+	validMethods = []string{"paste", "type"}
+	validModes   = []string{"prose", "prompt"}
+	// Sem "vulkan": o whisper.cpp nao publica pacote Vulkan para Windows em
+	// release nenhuma (conferido no release.yml do proprio whisper.cpp, que
+	// empacota cpu, blas e cublas e nada mais), e a aceleracao vem do PACOTE,
+	// nao de uma flag. Aceitar o valor seria oferecer uma escolha que nao da
+	// para cumprir.
+	validGPU       = []string{"auto", "off", "cuda"}
 	validThemes    = []string{"system", "light", "dark"}
 	validLevels    = []string{"debug", "info", "warn", "error"}
 	validPositions = []string{"bottom-center", "top-center", "near-cursor"}

@@ -91,7 +91,8 @@ type SupervisorOptions struct {
 	Threads int
 	// BeamSize 0 = greedy, que e o padrao do binario e o de menor latencia.
 	BeamSize int
-	// GPU: "auto", "off", "cuda", "vulkan". Traduzido em flags do binario.
+	// GPU: "auto", "off", "cuda". So "off" vira flag (--no-gpu); o resto e
+	// decidido pelo pacote do binario.
 	GPU string
 	// Language default do servidor.
 	Language string

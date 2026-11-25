@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Diniz-J/lunna-speak/internal/config"
@@ -162,5 +163,107 @@ func TestDeriveCalculaDuracoes(t *testing.T) {
 	}
 	if d.LevelInterval.Milliseconds() != 33 {
 		t.Errorf("LevelInterval = %v (30 fps ~ 33 ms)", d.LevelInterval)
+	}
+}
+
+// O caminho do motor era uma PROMESSA DO COMENTARIO: "Vazio =
+// <InstallDir>/engine" estava escrito em config.go, e ninguem derivava nada --
+// o bootstrap passava o campo cru ao supervisor, que recusava com "caminho do
+// whisper-server nao configurado". Quem instalasse o app e nao editasse o JSON
+// a mao nao conseguia ditar.
+
+func TestEnginePathRespeitaOCaminhoConfigurado(t *testing.T) {
+	c := config.Default()
+	c.Whisper.BinaryPath = filepath.Join("D:", "ferramentas", "whisper-server.exe")
+
+	got, err := config.EnginePath(c)
+	if err != nil {
+		t.Fatalf("EnginePath: %v", err)
+	}
+	if got != c.Whisper.BinaryPath {
+		t.Errorf("o caminho configurado deveria voltar intacto: %q, quer %q", got, c.Whisper.BinaryPath)
+	}
+}
+
+func TestEnginePathPadraoFicaEmEngine(t *testing.T) {
+	got, err := config.EnginePath(config.Default())
+	if err != nil {
+		t.Fatalf("EnginePath: %v", err)
+	}
+	if !filepath.IsAbs(got) {
+		t.Errorf("o padrao tem de ser absoluto, para nao depender de onde o app foi aberto: %q", got)
+	}
+	quer := filepath.Join("engine", config.EngineBinaryName())
+	if filepath.Join(filepath.Base(filepath.Dir(got)), filepath.Base(got)) != quer {
+		t.Errorf("o padrao deveria terminar em %q: %q", quer, got)
+	}
+}
+
+// A PROPRIEDADE que o comentario de EnginePath promete, e a razao de ela nao
+// ser derivada do diretorio corrente: o mesmo executavel aberto do atalho do
+// menu iniciar, do autostart no login ou de um duplo clique tem cwd
+// diferentes, e o motor nao se move por isso.
+func TestEnginePathNaoDependeDoDiretorioCorrente(t *testing.T) {
+	antes, err := config.EnginePath(config.Default())
+	if err != nil {
+		t.Fatalf("EnginePath: %v", err)
+	}
+
+	t.Chdir(t.TempDir())
+
+	depois, err := config.EnginePath(config.Default())
+	if err != nil {
+		t.Fatalf("EnginePath apos trocar de diretorio: %v", err)
+	}
+	if depois != antes {
+		t.Errorf("trocar de diretorio moveu o motor: era %q, virou %q", antes, depois)
+	}
+}
+
+// O motor fica junto do programa, nao em %LOCALAPPDATA%: a versao dele e
+// casada com a do codigo e e substituida junto. Banco e modelos sao do
+// usuario, crescem e ficam no diretorio de dados -- por isso EnginePath nao
+// recebe dataDir como DatabasePath e ModelsDir recebem.
+func TestEnginePathNaoFicaNoDiretorioDeDados(t *testing.T) {
+	dados, err := config.DataDir("")
+	if err != nil {
+		t.Skipf("sem diretorio de dados neste ambiente: %v", err)
+	}
+	got, err := config.EnginePath(config.Default())
+	if err != nil {
+		t.Fatalf("EnginePath: %v", err)
+	}
+	if rel, err := filepath.Rel(dados, got); err == nil && !strings.HasPrefix(rel, "..") {
+		t.Errorf("o motor nao deveria morar no diretorio de dados (%q): %q", dados, got)
+	}
+}
+
+// A tela de configuracoes oferecia "vulkan" num select, a validacao aceitava e
+// o script de download montava a URL de um pacote que o whisper.cpp nao
+// publica em release nenhuma. Era uma escolha impossivel de cumprir, do mesmo
+// tipo dos ajustes mortos da varredura anterior -- mas pior, porque o usuario
+// a selecionava e nada dizia que nao daria.
+func TestGPUNaoOfereceVulkan(t *testing.T) {
+	c := config.Default()
+	c.Whisper.GPU = "vulkan"
+
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("gpu=vulkan deveria ser recusado: nao existe pacote Vulkan para baixar")
+	}
+	if !strings.Contains(err.Error(), "whisper.gpu") {
+		t.Errorf("o erro deveria apontar o campo: %v", err)
+	}
+}
+
+// E as que sobraram continuam valendo: "cuda" tem pacote (cublas) e "off" vira
+// --no-gpu. Sem este par, recusar tudo passaria no teste de cima.
+func TestGPUAceitaOQueTemPacote(t *testing.T) {
+	for _, v := range []string{"auto", "off", "cuda"} {
+		c := config.Default()
+		c.Whisper.GPU = v
+		if err := c.Validate(); err != nil {
+			t.Errorf("gpu=%q deveria ser aceito: %v", v, err)
+		}
 	}
 }

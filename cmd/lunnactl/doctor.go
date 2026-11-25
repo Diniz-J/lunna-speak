@@ -96,12 +96,23 @@ func runDoctor(ctx context.Context, args []string) error {
 	}
 
 	// Binario do whisper-server.
-	if cfg.Whisper.BinaryPath == "" {
+	//
+	// O caminho E RESOLVIDO, nao lido cru: com whisper.binaryPath vazio o
+	// motor e o que veio com a instalacao, e dizer "nao configurado" ali seria
+	// mandar o usuario configurar algo que tem padrao. O diagnostico tem de
+	// mostrar o caminho em que o app vai mesmo procurar.
+	enginePath, errEngine := config.EnginePath(cfg)
+	switch {
+	case errEngine != nil:
+		line("whisper-server", "ERRO", errEngine.Error())
+	case enginePath == "":
 		line("whisper-server", "AVISO", "caminho nao configurado (scripts/fetch-whisper-server.ps1)")
-	} else if _, err := os.Stat(cfg.Whisper.BinaryPath); err != nil {
-		line("whisper-server", "ERRO", cfg.Whisper.BinaryPath+" ausente")
-	} else {
-		line("whisper-server", "OK", cfg.Whisper.BinaryPath)
+	default:
+		if _, err := os.Stat(enginePath); err != nil {
+			line("whisper-server", "ERRO", enginePath+" ausente (scripts/fetch-whisper-server.ps1)")
+		} else {
+			line("whisper-server", "OK", enginePath)
+		}
 	}
 
 	// TODO(impl): microfone (wasapi.Devices). Depende do adaptador com cgo;
@@ -111,13 +122,13 @@ func runDoctor(ctx context.Context, args []string) error {
 	// O motor e testado de verdade: sobe o processo filho, espera o /health e
 	// derruba. E a unica forma honesta de responder "o whisper-server funciona
 	// nesta maquina?", e o erro que aparece aqui e o mesmo que o app veria.
-	checkEngine(ctx, cfg, dataDir, line)
+	checkEngine(ctx, cfg, enginePath, dataDir, line)
 
 	return nil
 }
 
-func checkEngine(ctx context.Context, cfg config.Config, dataDir string, line func(nome, veredito, detalhe string)) {
-	if cfg.Whisper.BinaryPath == "" {
+func checkEngine(ctx context.Context, cfg config.Config, enginePath, dataDir string, line func(nome, veredito, detalhe string)) {
+	if enginePath == "" {
 		line("motor de transcricao", "PENDENTE", "sem o caminho do whisper-server nao da para testar")
 		return
 	}
@@ -125,7 +136,7 @@ func checkEngine(ctx context.Context, cfg config.Config, dataDir string, line fu
 	der := cfg.Derive()
 
 	sup := whisper.NewSupervisor(whisper.SupervisorOptions{
-		BinaryPath:       cfg.Whisper.BinaryPath,
+		BinaryPath:       enginePath,
 		ModelPath:        mgr.Path(domain.ModelID(cfg.Model.Active)),
 		ModelID:          domain.ModelID(cfg.Model.Active),
 		ResolveModelPath: mgr.Path,

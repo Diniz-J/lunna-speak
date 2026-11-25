@@ -70,7 +70,7 @@ e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
 | `host` | string | `127.0.0.1` | **só loopback é aceito** na validação |
 | `port` | int | `0` | `0` = porta efêmera reservada no boot (ADR-002) |
 | `threads` | int | `0` | `0` = `NumCPU/2`, que dá a melhor latência sem travar a máquina |
-| `gpu` | string | `auto` | `auto`, `off`, `cuda`, `vulkan`. Seleciona a **variante do binário** |
+| `gpu` | string | `auto` | `auto`, `off`, `cuda`. Seleciona a **variante do binário** |
 | `temperature` | float | `0` | 0 = determinístico (recomendado para ditado). Faixa 0–1 |
 | `beamSize` | int | `0` | `0` = greedy (menor latência); `5` melhora um pouco o WER a ~2× do custo |
 | `startupTimeoutMs` | int | `20000` | espera do `/health`; `large-v3-turbo` em disco frio leva ~10 s |
@@ -176,14 +176,23 @@ faltava era a honestidade sobre o estado.
 | Campo | Situação |
 |---|---|
 | `history.storeAudio` | o áudio **nunca** é gravado em disco, ligado ou não. O efeito prático casa com o padrão (`false`), então ligá-lo não cria risco — apenas não faz nada |
-| `paths.dataDir`, `paths.databaseUrl` | os caminhos vêm de `%APPDATA%` e das flags, não destes campos |
+| `paths.dataDir` | morto de verdade: o diretório de dados vem de `%LOCALAPPDATA%` ou da flag `-data-dir`, e o campo é escrito por `ApplyEnv` sem nunca ser lido — `LUNNA_PATHS_DATA_DIR` também não faz nada |
+| `whisper.gpu`, parcialmente | só `off` vira flag (`--no-gpu`). `auto` e `cuda` produzem hoje a **mesma** linha de comando, porque a aceleração é decidida pelo pacote baixado; o valor existe para a UI saber qual pacote buscar, e esse fluxo de download sob demanda ainda não existe |
 
 Não estão nesta lista, e foram verificados: todos os `*Ms`/`*Seconds` e
 `ui.overlay.fps`, que são consumidos através de `Config.Derive()` — procurar
 pelo nome do campo no código não os encontra, e foi assim que duas varreduras
 anteriores os acusaram de mortos por engano.
 
-Saíram desta lista: `hotkeys.minHoldMs`, `history.retentionDays`
+**`paths.databaseUrl` estava nesta lista por engano**, pelo mesmo motivo: ele é
+lido por `config.DatabasePath`, com três chamadores (`bootstrap`, `doctor`,
+`migrate`). Terceira vez que procurar pelo nome do campo acusa um ajuste vivo —
+o jeito que funciona é procurar o *helper* que resolve o valor.
+
+Saíram desta lista: `whisper.binaryPath` (o padrão
+`<instalação>\engine\whisper-server.exe` passou a ser derivado por
+`config.EnginePath` — antes era só um comentário; ver ADR-011),
+`hotkeys.minHoldMs`, `history.retentionDays`
 (`internal/app/retention.go`),
 `ui.theme` / `ui.overlay.showWaveform` / `ui.overlay.showText` (aplicados nas
 duas janelas) e `post.dropHallucinations` / `post.noSpeechThreshold`

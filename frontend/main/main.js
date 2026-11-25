@@ -504,7 +504,7 @@ const CAMPOS = [
   { secao: 'Transcrição', path: 'model.language', rotulo: 'Idioma', tipo: 'text' },
   { secao: 'Transcrição', path: 'whisper.threads', rotulo: 'Threads (0 = automático)', tipo: 'number' },
   { secao: 'Transcrição', path: 'whisper.beamSize', rotulo: 'Beam size (0 = greedy)', tipo: 'number' },
-  { secao: 'Transcrição', path: 'whisper.gpu', rotulo: 'GPU', tipo: 'select', opcoes: ['auto', 'off', 'cuda', 'vulkan'] },
+  { secao: 'Transcrição', path: 'whisper.gpu', rotulo: 'GPU', tipo: 'select', opcoes: ['auto', 'off', 'cuda'] },
   { secao: 'Saída', path: 'output.method', rotulo: 'Entrega', tipo: 'select', opcoes: ['paste', 'type'] },
   { secao: 'Saída', path: 'output.restoreClipboard', rotulo: 'Restaurar o clipboard depois de colar', tipo: 'bool' },
   { secao: 'Saída', path: 'output.restoreDelayMillis', rotulo: 'Espera antes de restaurar (ms)', tipo: 'number' },

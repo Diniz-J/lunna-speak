@@ -195,7 +195,11 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
   nova, renomeada ou específica de release entra por ali, e o usuário (ou o
   próximo release do Lunna) não precisa de um build novo para contornar.
 - Versão fixada em `fetch-whisper-server.ps1` — a atualização é uma decisão,
-  não um acidente.
+  não um acidente. E, desde a v1.9.2, é uma decisão **inevitável**: o
+  whisper.cpp parou de anexar binário às tags `vX.Y.Z` (passaram a sair em
+  tags `b*`), então não existe "atualizar para a última versão" — ver ADR-011.
+  O script indexa os nomes de asset **por versão**, porque eles já mudaram de
+  forma não derivável entre releases.
 - `/health` checado no boot, e o `stderr` do processo guardado num *ring
   buffer* que vai para o `Hint` do erro: se a flag foi rejeitada, a mensagem do
   próprio binário aparece no diagnóstico em vez de "falhou".
