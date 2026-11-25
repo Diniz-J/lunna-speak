@@ -69,5 +69,7 @@ func run() error {
 	}
 	defer a.Close()
 
-	return runHeadless(ctx, a)
+	// runApp tem duas implementacoes, escolhidas pela tag `wails`:
+	// headless.go (sem janela) e main_wails.go (com janela).
+	return runApp(ctx, a)
 }

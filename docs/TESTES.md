@@ -54,6 +54,31 @@ sem arquivo de banco:
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
 
+### O build com janela, compilado de forma cruzada para Windows
+
+`main_wails.go` é o único arquivo que importa o Wails, e o Wails usa cgo. Seria
+natural assumir que ele só se compila num Windows com WebView2 — e **não é o
+caso**: um cross-compiler MinGW em Linux produz o `.exe` completo, com a pilha
+Wails, o WebView2 e o frontend embutido.
+
+O job `wails` do CI faz exatamente isso, com `-H windowsgui` como o
+`scripts/build.ps1` usa no release, e confere que o resultado é mesmo um
+executável de GUI do Windows:
+
+```bash
+sudo apt-get install -y gcc-mingw-w64-x86-64-win32
+GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc \
+  go build -tags wails -ldflags "-s -w -H windowsgui" ./cmd/lunna-speak
+```
+
+Sem esse job, `main_wails.go` só seria compilado por quem rodasse o build de
+release num Windows — ou seja, apodreceria em silêncio: uma assinatura trocada
+do Wails, um import errado ou um padrão de `embed` quebrado passariam por todos
+os outros jobs.
+
+**O que ele não prova:** que a janela abre. Isso exige WebView2 e sessão
+gráfica, e continua no checklist manual.
+
 ### Testes da janela principal, num Chromium de verdade
 
 `scripts/test-ui.mjs` abre `frontend/main/index.html` num Chromium headless com
@@ -266,7 +291,7 @@ GOOS=windows CGO_ENABLED=0 go vet ./...
 ```
 
 ```bash
-go install honnef.co/go/tools/cmd/staticcheck@2025.1.1
+go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 ```
 
 ```bash

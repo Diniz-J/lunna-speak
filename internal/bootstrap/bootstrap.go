@@ -57,6 +57,11 @@ type App struct {
 	Engine       ports.EngineSupervisor
 	Latency      *observability.LatencyRecorder
 
+	// DataDir e a raiz dos dados do app (config, banco, modelos, logs).
+	// Exposto porque a camada de UI precisa dele para colocar o cache do
+	// WebView2 junto do resto, em vez de deixa-lo solto em %LOCALAPPDATA%.
+	DataDir string
+
 	db      *sql.DB
 	closers []io.Closer
 }
@@ -206,6 +211,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Events: a.Bus, Hotkeys: hotkeys, Version: o.Version, Commit: o.Commit,
 		DataDir: dataDir, DatabasePath: dbPath,
 	})
+	a.DataDir = dataDir
 
 	if o.StartEngine {
 		if err := engine.Start(ctx); err != nil {

@@ -1,3 +1,5 @@
+//go:build !wails
+
 package main
 
 import (
@@ -7,13 +9,18 @@ import (
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
 )
 
-// runHeadless roda o nucleo sem janela.
+// runApp roda o nucleo SEM janela.
+//
+// Esta e a versao usada quando a tag `wails` NAO esta ativa: desenvolvimento,
+// CI e depuracao do pipeline. A versao com janela esta em main_wails.go, com a
+// tag inversa, e expoe a mesma funcao -- e assim que o main.go escolhe entre
+// as duas sem conhecer nenhuma das duas.
 //
 // Concorrencia: tres goroutines com ciclo de vida amarrado ao mesmo ctx —
 // o bombeamento de mensagens do Win32 (atalhos), o orquestrador e o dreno de
 // eventos. A primeira que falhar termina o programa; nenhuma delas tem permissao
 // de vazar depois do cancelamento.
-func runHeadless(ctx context.Context, a *bootstrap.App) error {
+func runApp(ctx context.Context, a *bootstrap.App) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
