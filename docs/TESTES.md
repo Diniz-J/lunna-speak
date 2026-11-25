@@ -91,6 +91,33 @@ duração já fazia, e o recorte passou a alimentá-lo.
 Os dois testes foram verificados por mutação: desligar o recorte faz o motor
 ser chamado com o silêncio inteiro, e os dois reprovam.
 
+#### A retenção do histórico
+
+> `retenção apaga só o que passou do prazo` · `histórico desligado não apaga o que já existe`
+
+`history.retentionDays` aparece na tela de configurações rotulado *"Retenção
+(dias, 0 = para sempre)"*, e a tela inicial chega a anunciar *"guardado por N
+dias"*. Os repositórios implementavam `PurgeOlderThan`, a porta documentava que
+ele *"implementa a retenção configurada"* — e **ninguém chamava**. O usuário
+pedia 30 dias e o banco guardava para sempre.
+
+Para um app cujo texto de privacidade promete que o histórico fica só na
+máquina, prometer também um prazo e não cumprir é pior que não oferecer o
+ajuste.
+
+Três decisões, todas com teste e verificadas por mutação:
+
+- **varre na entrada**, antes do primeiro tique: quem abriu o app depois de um
+  mês fechado tem um mês de histórico vencido;
+- **varre de novo a cada 6 h**: o app sobe no login e fica semanas aberto; só
+  no boot deixaria a retenção sem efeito em quem nunca reinicia;
+- **histórico desligado não apaga o que já existe.** Desligar a gravação de
+  *novos* ditados não é pedir para apagar os antigos — decidir isso por conta
+  seria apagar o que o usuário não mandou apagar.
+
+E uma falha de banco não vira erro de `Run` nem para o laço: o banco pode estar
+travado agora e livre no próximo tique.
+
 ### Testes de integração do ciclo completo, com fakes
 
 `internal/app/orchestrator_test.go` monta o **pipeline inteiro** — captura →
