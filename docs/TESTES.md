@@ -168,6 +168,31 @@ Dois destes nasceram de defeitos que o redesenho expôs, e vale registrar como:
   janela que abre por cima do trabalho do usuário: ela não pode mostrar lixo por
   causa de um quadro torto.
 
+### Animação da lua
+
+O movimento da lua no pop-up **é dado**, não enfeite: ele vem do `rms` que o
+backend manda em `audio.levels`. Isso o torna testável — e exige que seja,
+porque ninguém abre um app para conferir se um ícone ainda se mexe.
+
+| Teste | O que prova |
+|---|---|
+| `a lua segue o nível da voz` | `--voz` sai do repouso quando chega nível; é o que liga o desenho ao microfone |
+| `silêncio devolve a lua ao repouso` | sair de `recording` zera o alvo — sem isso a escala congelaria no último valor e a lua ficaria grande para sempre |
+| `transcript.final dispara o pop e a classe sai sozinha` | a classe **sai** no fim: grudada, o segundo ditado não animaria |
+| `quem pediu menos movimento não recebe nenhum` | `prefers-reduced-motion` desliga também o que o JS escreve |
+
+O último merece destaque: a regra de `prefers-reduced-motion` em `base.css`
+cobre as animações **CSS**, mas não cobre uma propriedade que o JS escreve 60
+vezes por segundo — que é justamente a que move a lua durante a fala. Sem a
+verificação explícita em `overlay.js`, o ajuste de acessibilidade silenciaria
+tudo menos a animação mais insistente do app.
+
+E um defeito que o teste pegou na primeira rodada: a remoção da classe `pop`
+usava `{ once: true }` **junto** com um filtro pelo nome da animação. São duas
+animações sob a mesma classe (a da lua, 420 ms, e a do anel, 520 ms); a
+primeira a terminar consumia o ouvinte, o filtro rejeitava, e a classe ficava
+grudada para sempre — o segundo ditado não animaria.
+
 ### Aparência: revisão humana, não teste de pixel
 
 Não há comparação de screenshot, e é uma decisão ([ADR-010](DECISOES.md)): um

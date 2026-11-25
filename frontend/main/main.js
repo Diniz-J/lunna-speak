@@ -858,6 +858,27 @@ const ROTULO_ESTADO = {
   error: 'erro',
 };
 
+/**
+ * O "pop" da lua do Início quando a transcrição chega.
+ *
+ * O mesmo gesto do pop-up, pelo mesmo motivo: avisar que terminou. Aqui ele
+ * importa menos -- quem dita normalmente está em outra janela -- mas ter dois
+ * comportamentos diferentes para o mesmo evento seria pior que não ter
+ * nenhum.
+ *
+ * A classe sai no `animationend` e não por timer: um timer que não casasse com
+ * a duração do CSS deixaria a classe grudada, e o segundo ditado não animaria.
+ */
+function popDaLua() {
+  const lua = $('.hero-lua');
+  if (!lua || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  lua.classList.remove('pop');
+  // Reflow forçado: sem isso o navegador vê a mesma classe e não reanima.
+  void lua.offsetWidth;
+  lua.classList.add('pop');
+  lua.addEventListener('animationend', () => lua.classList.remove('pop'), { once: true });
+}
+
 function ligarEventos() {
   on(Events.StateChanged, ({ to }) => {
     const elState = $('#state');
@@ -877,6 +898,7 @@ function ligarEventos() {
   });
 
   on(Events.TranscriptFinal, () => {
+    popDaLua();
     // Só recarrega se a aba estiver visível: recarregar uma aba oculta
     // gastaria uma consulta ao banco a cada ditado sem ninguém ver.
     if (!$('#tab-history')?.hidden) render.history();

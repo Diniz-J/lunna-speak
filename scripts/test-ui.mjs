@@ -605,6 +605,72 @@ async function main() {
     await p.close();
   });
 
+  // --- animação da lua ---
+  //
+  // O movimento da lua é DADO, não enfeite: ele vem do rms que o backend
+  // manda. Sem teste, uma animação quebra em silêncio -- ninguém abre um app
+  // para conferir se um ícone ainda se mexe.
+
+  await teste('a lua segue o nível da voz', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.8], rms: 0.6, peak: 0.9, elapsedMs: 1000 });
+
+    // A suavização leva alguns quadros até sair do repouso.
+    await p.waitForFunction(() => {
+      const v = document.getElementById('overlay-arte').style.getPropertyValue('--voz');
+      return parseFloat(v) > 0.2;
+    }, null, { timeout: 2000 });
+    await p.close();
+  });
+
+  await teste('silêncio devolve a lua ao repouso', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.8], rms: 0.6, peak: 0.9, elapsedMs: 1000 });
+    await p.waitForFunction(() => parseFloat(
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz')) > 0.2, null, { timeout: 2000 });
+
+    // Sair de recording zera o alvo; sem isso a escala congelaria no último
+    // valor recebido e a lua ficaria grande para sempre.
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => parseFloat(
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz') || '0') === 0,
+      null, { timeout: 2000 });
+    await p.close();
+  });
+
+  await teste('transcript.final dispara o pop e a classe sai sozinha', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+
+    await p.waitForSelector('.overlay-card.pop', { timeout: 1500 });
+    // A classe tem de SAIR no fim: grudada, o segundo ditado não animaria.
+    await p.waitForSelector('.overlay-card.pop', { state: 'detached', timeout: 3000 });
+    await p.close();
+  });
+
+  // A regra de prefers-reduced-motion em base.css cobre as animações CSS, mas
+  // não cobre uma propriedade que o JS escreve 60 vezes por segundo -- que é
+  // justamente a que move a lua durante a fala.
+  await teste('quem pediu menos movimento não recebe nenhum', async () => {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce' });
+    const p = await abrirPopup(ctx, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.9], rms: 0.9, peak: 1, elapsedMs: 1000 });
+    await p.waitForTimeout(350);
+
+    const voz = await p.evaluate(() =>
+      document.getElementById('overlay-arte').style.getPropertyValue('--voz') || '0');
+    conferirIgual(parseFloat(voz), 0, 'a lua não deveria se mover');
+
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'oi' });
+    await p.waitForTimeout(120);
+    conferirIgual(await p.locator('.overlay-card.pop').count(), 0, 'o pop não deveria disparar');
+    await ctx.close();
+  });
+
   await browser.close();
   srv.close();
 

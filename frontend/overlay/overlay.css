@@ -67,14 +67,63 @@ body.overlay {
   não mora em caixa. Sem a moldura ela também cresce de graça: 52px contra 46.
 */
 .overlay-arte {
+  position: relative;
   display: grid;
   place-items: center;
   height: 96px;
 }
+/*
+  A LUA REAGE À VOZ.
+
+  `--voz` vai de 0 a 1 e é escrita por overlay.js a cada quadro, a partir do
+  rms que o backend manda. Não é enfeite com cronômetro: o movimento é o DADO,
+  e some quando não há som -- o que também faz dele um teste de microfone
+  gratuito. Se o usuário fala e a lua não se mexe, o problema é o microfone, e
+  ele descobre isso sem abrir nada.
+
+  Sem transição: o JS escreve 60 vezes por segundo e já suaviza o valor antes
+  de escrever. Uma transição por cima brigaria com a suavização e atrasaria a
+  resposta justamente no ataque da voz, que é a parte que se nota.
+*/
 .overlay-arte .marca-icone {
   width: 52px;
   height: 52px;
-  filter: drop-shadow(0 0 16px var(--accent-soft));
+  transform: scale(calc(1 + var(--voz, 0) * 0.17));
+  filter: drop-shadow(0 0 calc(14px + var(--voz, 0) * 20px) var(--accent-soft));
+}
+
+/* O "pop" do fim: a transcrição chegou.
+   
+   Um só gesto, curto, com um anel que sai da lua. É o aviso de que terminou
+   para quem não está olhando a janela -- e termina em scale(1) para não deixar
+   a lua num tamanho diferente do que começou. */
+.overlay-card.pop .marca-icone { animation: pop 420ms cubic-bezier(.22, 1.2, .36, 1); }
+
+@keyframes pop {
+  0%   { transform: scale(1); }
+  38%  { transform: scale(1.26); }
+  68%  { transform: scale(.95); }
+  100% { transform: scale(1); }
+}
+
+/* O anel. Em ::after da arte para não precisar de mais um elemento -- no
+   pop-up, NADA pode ser focável (R-01), e um elemento a menos é um risco a
+   menos de alguém o tornar interativo depois. */
+.overlay-arte::after {
+  content: "";
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+.overlay-card.pop .overlay-arte::after { animation: anel 520ms ease-out; }
+
+@keyframes anel {
+  0%   { opacity: .55; transform: scale(1); }
+  100% { opacity: 0;   transform: scale(2.1); }
 }
 
 /* A lua fica na cor da marca em todos os estados normais, e so vira vermelha
@@ -86,12 +135,18 @@ body.overlay {
    aqui e a pilula, que diz a cor E a palavra. */
 .overlay-card[data-state="error"] .marca-icone { color: var(--danger); }
 
-/* Ao gravar, a lua respira. Movimento, nao cor: nao disputa com a onda. */
-.overlay-card[data-state="recording"] .marca-icone { animation: respirar 2.4s ease-in-out infinite; }
+/* Ao TRANSCREVER a lua respira sozinha.
+   
+   Aqui o cronômetro se justifica justamente porque não há mais som chegando:
+   o motor está trabalhando e o usuário precisa saber que não travou. Durante a
+   gravação é o contrário -- há dado, e quem move a lua é a voz. */
+.overlay-card[data-state="transcribing"] .marca-icone {
+  animation: respirar 1.9s ease-in-out infinite;
+}
 
 @keyframes respirar {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: .62; }
+  0%, 100% { opacity: 1;   transform: scale(1); }
+  50%      { opacity: .62; transform: scale(.93); }
 }
 
 /* --- corpo --- */

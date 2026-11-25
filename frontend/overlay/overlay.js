@@ -17,6 +17,50 @@ if (arte) arte.append(marca(46));
 
 const levels = levelsBuffer();
 
+/*
+  ANIMAÇÃO DA LUA.
+
+  `--voz` vai de 0 a 1 e é escrita a cada quadro em .overlay-arte; o CSS a usa
+  para a escala e o brilho da lua. Duas decisões aqui:
+
+  1. SUAVIZAÇÃO EXPONENCIAL. O rms cru a 30/s faz a lua tremer -- a voz tem
+     pausas entre sílabas que o olho lê como falha de desenho, não como fala.
+     Perseguir o alvo por uma fração a cada quadro transforma isso em
+     respiração. O ataque é mais rápido que a queda (0,35 contra 0,12) porque
+     começar a falar tem de ser imediato e parar pode ser macio;
+  2. ESCRITA NO rAF, não no evento. Os níveis chegam a ~30/s e o monitor
+     desenha a 60; escrever a propriedade no handler do evento faria o
+     navegador recalcular estilo fora do quadro, por nada.
+*/
+const SUBIDA = 0.35;
+const DESCIDA = 0.12;
+
+let alvoVoz = 0;
+let voz = 0;
+
+/*
+  Quem pediu menos movimento no sistema não recebe nenhum.
+
+  A regra de prefers-reduced-motion em base.css cobre as animações CSS, mas
+  NÃO cobre uma propriedade que o JS escreve 60 vezes por segundo -- e é
+  justamente essa que move a lua durante a fala. Sem esta verificação, o
+  ajuste de acessibilidade silenciaria tudo menos a animação mais insistente
+  do app.
+*/
+const menosMovimento = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+/**
+ * Converte o nível de áudio em quanto a lua se move.
+ *
+ * O rms de fala normal fica bem abaixo de 1 (grita-se pouco ditando), então o
+ * valor cru mal sairia do lugar. A raiz abre a parte de baixo da escala, que é
+ * onde a fala vive, e o mínimo com 1 impede que um grito estoure o desenho.
+ */
+function nivelDaVoz(l) {
+  const rms = Number.isFinite(l?.rms) ? l.rms : 0;
+  return Math.min(1, Math.sqrt(Math.max(0, rms)) * 1.45);
+}
+
 /** Rótulo curto na pílula. O texto grande fica para a frase de estado. */
 const ROTULO_PILL = {
   idle: 'pronto',
@@ -63,6 +107,10 @@ on(Events.StateChanged, ({ to }) => {
     cartao.dataset.state = to;
     cartao.classList.remove('tem-texto');
   }
+  // Fora de 'recording' a lua para de seguir a voz. O alvo vai a zero e a
+  // suavização leva o movimento de volta ao repouso, em vez de congelar a
+  // escala no último valor recebido.
+  if (to !== 'recording') alvoVoz = 0;
   // Fora de 'recording' não chegam mais níveis: zera o buffer e limpa a onda e
   // o cronômetro, senão o último quadro fica congelado desenhado.
   if (to !== 'recording') {
@@ -76,7 +124,42 @@ on(Events.StateChanged, ({ to }) => {
 on(Events.TranscriptFinal, ({ text }) => {
   if (textEl) textEl.textContent = text;
   cartao?.classList.add('tem-texto');
+  pop();
 });
+
+/**
+ * O "pop": a transcrição chegou.
+ *
+ * É o aviso para quem NÃO está olhando o pop-up -- o ditado acontece com o
+ * usuário trabalhando em outra janela, e um gesto no canto do olho diz
+ * "terminou" sem ele precisar ler.
+ *
+ * A classe sai no fim da animação, e não por timer: um timer que não casasse
+ * com a duração do CSS deixaria a classe grudada (a animação não repetiria na
+ * próxima vez) ou a cortaria no meio.
+ *
+ * DUAS ANIMAÇÕES VIVEM SOB ESTA CLASSE -- a da lua e a do anel -- e a classe
+ * só pode sair quando a MAIS LONGA terminar, senão a outra é cortada no meio.
+ * Daí esperar pelo nome `anel` e remover o ouvinte à mão. A primeira versão
+ * usava `{ once: true }` junto com o filtro por nome, o que é contraditório: o
+ * `pop` termina antes e consome o ouvinte, e a classe ficava grudada para
+ * sempre. Foi o teste que apontou.
+ */
+function pop() {
+  if (!cartao || menosMovimento?.matches) return;
+  cartao.classList.remove('pop');
+  // Forçar o reflow reinicia a animação quando dois ditados chegam seguidos;
+  // sem isso o navegador vê a mesma classe e não reanima.
+  void cartao.offsetWidth;
+  cartao.classList.add('pop');
+
+  const aoTerminar = (ev) => {
+    if (ev.animationName !== 'anel') return;
+    cartao.classList.remove('pop');
+    cartao.removeEventListener('animationend', aoTerminar);
+  };
+  cartao.addEventListener('animationend', aoTerminar);
+}
 
 on(Events.SessionError, ({ message }) => {
   if (textEl) textEl.textContent = message;
@@ -87,6 +170,8 @@ on(Events.SessionError, ({ message }) => {
 // ~30/s e descartáveis; o desenho acompanha o monitor, não a rede de eventos.
 function frame() {
   const l = levels.take();
+  if (l) alvoVoz = nivelDaVoz(l);
+  moverLua();
   if (l && ctx && canvas) {
     const { width, height } = canvas;
     ctx.clearRect(0, 0, width, height);
@@ -115,5 +200,20 @@ function frame() {
     }
   }
   requestAnimationFrame(frame);
+}
+
+/** Persegue o alvo e escreve `--voz`. Roda a cada quadro, com ou sem nível. */
+function moverLua() {
+  if (!arte) return;
+  if (menosMovimento?.matches) {
+    if (voz !== 0) { voz = 0; arte.style.setProperty('--voz', '0'); }
+    return;
+  }
+  const taxa = alvoVoz > voz ? SUBIDA : DESCIDA;
+  voz += (alvoVoz - voz) * taxa;
+  // Abaixo de meio por cento o movimento é invisível: encosta em zero e para
+  // de escrever, para não manter o estilo sendo recalculado em silêncio.
+  if (Math.abs(voz) < 0.005) voz = 0;
+  arte.style.setProperty('--voz', voz.toFixed(3));
 }
 requestAnimationFrame(frame);
