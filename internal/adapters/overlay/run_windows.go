@@ -27,6 +27,17 @@ func (o *Overlay) run(ctx context.Context) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	// O ctx primeiro, antes de montar qualquer coisa. Nada aqui e barato: um
+	// servidor HTTP, uma classe de janela registrada no processo e o WebView2.
+	// Num encerramento que corre com a inicializacao, montar tudo isso para
+	// desistir na linha seguinte e trabalho jogado fora -- e o Embed do
+	// WebView2 ainda pode BLOQUEAR, prendendo o encerramento.
+	select {
+	case <-ctx.Done():
+		return nil
+	default:
+	}
+
 	assets, err := StartAssetServer(o.opts.Assets)
 	if err != nil {
 		return err

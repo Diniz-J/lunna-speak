@@ -32,7 +32,6 @@ var (
 	procPeekMessageW               = user32.NewProc("PeekMessageW")
 	procTranslateMessage           = user32.NewProc("TranslateMessage")
 	procDispatchMessageW           = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage            = user32.NewProc("PostQuitMessage")
 	procSystemParametersInfoW      = user32.NewProc("SystemParametersInfoW")
 	procGetCursorPos               = user32.NewProc("GetCursorPos")
 	procMonitorFromPoint           = user32.NewProc("MonitorFromPoint")
@@ -73,7 +72,6 @@ const (
 
 	hwndTopmost = ^uintptr(0) // (HWND)-1
 
-	wmDestroy       uint32 = 0x0002
 	wmActivate      uint32 = 0x0006
 	wmSetFocus      uint32 = 0x0007
 	wmMouseActivate uint32 = 0x0021
@@ -154,6 +152,23 @@ func ActivationCounters() (ativacoes, focos, cliquesRecusados uint64) {
 	return cntActivate.Load(), cntSetFocus.Load(), cntMouseActivate.Load()
 }
 
+// wndProc trata so o que interessa ao R-01 e devolve o resto ao sistema.
+//
+// NAO HA PostQuitMessage no WM_DESTROY, e isso e deliberado. O manual manda
+// chamar, e seria o certo num app cuja vida e a janela -- mas aqui ninguem le
+// esse WM_QUIT: a janela e destruida APENAS quando o laco de run() ja esta
+// saindo, por ctx ou por pedido.
+//
+// O WM_QUIT que sobrasse seria pior que inutil. A fila de mensagens pertence
+// ao THREAD, e o thread que run() travou com LockOSThread volta ao pool do
+// runtime quando o pop-up encerra -- com o WM_QUIT dentro. O proximo a pegar
+// esse thread e drenar a fila recebe um encerramento que nao e dele, e o
+// candidato obvio e o listener do atalho global (listener_windows.go, case
+// wmQuit: return nil), que travaria o push-to-talk em silencio.
+//
+// Quem encerra este laco e o ctx. O WM_QUIT continua sendo respeitado em
+// bombear(), para o caso de vir de fora -- do desligamento da sessao, por
+// exemplo -- mas nao o fabricamos.
 func wndProc(h, message, wParam, lParam uintptr) uintptr {
 	switch uint32(message) {
 	case wmActivate:
@@ -165,9 +180,6 @@ func wndProc(h, message, wParam, lParam uintptr) uintptr {
 	case wmMouseActivate:
 		cntMouseActivate.Add(1)
 		return maNoActivate
-	case wmDestroy:
-		procPostQuitMessage.Call(0)
-		return 0
 	}
 	r, _, _ := procDefWindowProcW.Call(h, message, wParam, lParam)
 	return r

@@ -1,7 +1,6 @@
 package overlay_test
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -220,19 +219,6 @@ func TestAssetServerFechaLimpo(t *testing.T) {
 
 // --- ciclo de vida ---
 
-// Fora do Windows o pop-up recusa de forma explicita, em vez de fingir que
-// subiu. Isso e o que mantem o desenvolvimento em Linux honesto.
-func TestRunForaDoWindows(t *testing.T) {
-	if testing.Short() {
-		t.Skip("curto")
-	}
-	o := overlay.New(overlay.Options{Assets: arquivosDeTeste()})
-	err := o.Run(contextoCancelado())
-	if err == nil {
-		t.Skip("rodando em Windows: este teste cobre o stub das outras plataformas")
-	}
-}
-
 // Show, Hide e Post NAO podem bloquear quem chama, mesmo sem Run no ar: eles
 // sao chamados do orquestrador, e travar ali pararia o ditado por causa de uma
 // janela decorativa.
@@ -258,11 +244,5 @@ func TestShowHidePostNuncaBloqueiam(t *testing.T) {
 }
 
 // --- auxiliares ---
-
-func contextoCancelado() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	return ctx
-}
 
 func timeoutDeUmSegundo() <-chan time.Time { return time.After(time.Second) }

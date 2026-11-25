@@ -3,7 +3,10 @@
 package overlay
 
 import (
+	"context"
+	"runtime"
 	"testing"
+	"time"
 )
 
 // Estes testes rodam no job do Windows do CI. Eles criam a janela DE VERDADE e
@@ -122,5 +125,60 @@ func TestBombearNaoTrava(t *testing.T) {
 		if !bombear() {
 			t.Fatalf("bombear devolveu false na volta %d, sem WM_QUIT", i)
 		}
+	}
+}
+
+// Destruir a janela NAO pode deixar um WM_QUIT na fila do thread.
+//
+// Este teste existe por uma falha concreta: a primeira versao do window proc
+// chamava PostQuitMessage no WM_DESTROY, como manda o manual. O resultado era
+// que cada teste que destruia sua janela envenenava a fila do thread, e o
+// TestBombearNaoTrava reprovava. Em producao o estrago seria pior e invisivel:
+// o thread volta ao pool do runtime com o WM_QUIT dentro, e o listener do
+// atalho global encerra ao ver um -- o push-to-talk morreria em silencio.
+//
+// LockOSThread e essencial aqui. A fila de mensagens e do THREAD: sem travar,
+// o DestroyWindow e o PeekMessage poderiam cair em threads diferentes e o
+// teste passaria sem testar nada.
+func TestDestruirNaoDeixaWMQuitNaFila(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	j, err := criarJanela("LunnaSpeakOverlayTest_"+t.Name(), Size{W: tamanhoDeTeste, H: 120}, 0.9)
+	if err != nil {
+		t.Fatalf("criarJanela: %v", err)
+	}
+	j.destruir()
+
+	if !bombear() {
+		t.Error("destruir a janela deixou um WM_QUIT na fila do thread")
+	}
+}
+
+// Um ctx ja cancelado tem de ser respeitado ANTES de montar qualquer coisa.
+//
+// Este teste mede TEMPO, e e de proposito. O caminho normal do run() sobe um
+// servidor HTTP, registra uma classe de janela e chama Embed do WebView2 --
+// e foi exatamente o Embed que pendurou o job do CI por dez minutos quando um
+// teste chegou aqui sem querer. Verificar o ctx na entrada transforma essa
+// corrida de encerramento num retorno imediato.
+//
+// O timeout vive num select em vez de deixar o teste travar: um teste que
+// pendura leva o pacote inteiro junto, que foi o estrago da primeira vez.
+func TestRunComContextoCanceladoNaoMontaNada(t *testing.T) {
+	ctx, cancelar := context.WithCancel(context.Background())
+	cancelar()
+
+	o := New(Options{})
+	feito := make(chan error, 1)
+	go func() { feito <- o.Run(ctx) }()
+
+	select {
+	case err := <-feito:
+		if err != nil {
+			t.Errorf("Run com ctx cancelado deveria sair limpo, deu %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run com ctx cancelado nao retornou: ele montou janela ou WebView2 antes de olhar o ctx")
 	}
 }

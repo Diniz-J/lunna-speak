@@ -100,6 +100,14 @@ sistema** — não o valor que passamos a `CreateWindowExW`. `TestJanelaTemOsEst
 confere os cinco, cada um com o motivo no próprio teste; perder qualquer um
 quebra o produto de um jeito que só aparece em uso real.
 
+Dois testes desta camada nasceram de falhas que **só o runner do Windows
+encontrou**, e valem registro porque nenhum lint em `GOOS=windows` os pegaria:
+
+| Teste | O que prova, e de onde veio |
+|---|---|
+| `TestDestruirNaoDeixaWMQuitNaFila` | a primeira versão do window proc chamava `PostQuitMessage` no `WM_DESTROY`, como manda o manual. A fila de mensagens é do **thread**, e o thread que `run()` travou volta ao pool do runtime do Go quando o pop-up encerra — com o `WM_QUIT` dentro. Quem pegar esse thread depois e drenar a fila recebe um encerramento que não é dele, e o candidato óbvio é o listener do atalho global, que faz `case wmQuit: return nil`: o push-to-talk morreria em silêncio. O teste trava o thread com `LockOSThread`, porque sem isso o `DestroyWindow` e o `PeekMessage` poderiam cair em threads diferentes e o teste passaria sem testar nada |
+| `TestRunComContextoCanceladoNaoMontaNada` | `run()` montava servidor HTTP, classe de janela e WebView2 antes de olhar o `ctx`. Num encerramento que corre com a inicialização isso é trabalho jogado fora — e o `Embed` do WebView2 ainda pode **bloquear**. O teste mede tempo, com o timeout num `select` em vez de deixar o teste pendurar: foi assim que o job inteiro do Windows se perdeu uma vez, por dez minutos |
+
 **3. O documento e o shim, num Chromium** (`scripts/test-ui.mjs`), com o shim
 injetado exatamente como o host Go faz.
 
