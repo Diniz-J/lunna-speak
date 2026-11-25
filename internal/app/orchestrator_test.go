@@ -45,6 +45,11 @@ func newHarness(t *testing.T, tune func(*config.Config)) *harness {
 	cfg := config.Default()
 	// Audio de teste e curto: baixa o piso para nao cair em ErrAudioTooShort.
 	cfg.Audio.MinSegmentMillis = 50
+	// Press e release do teste sao instantaneos, e o padrao de minHoldMs
+	// (250 ms) os leria como toque acidental. Quem exercita o tempo de tecla
+	// liga o piso de volta e carimba os instantes -- ver os testes de
+	// toque acidental, abaixo.
+	cfg.Hotkeys.MinHoldMillis = 0
 	cfg.UI.Overlay.FPS = 120 // ticker rapido, teste nao espera 33 ms
 	if tune != nil {
 		tune(&cfg)
@@ -468,6 +473,18 @@ func TestOSilencioDasPontasNaoChegaAoMotor(t *testing.T) {
 
 	h.hot.PressDictate()
 	h.waitState(domain.StateRecording)
+	// ESPERA O FAKE ENTREGAR TUDO antes de soltar o atalho.
+	//
+	// Este fake tem um buffer pre-fabricado e o Stop descarta o que ainda nao
+	// enviou; um microfone de verdade nao tem audio futuro para perder. Sem a
+	// espera, os ultimos quadros somem conforme a velocidade da maquina -- foi
+	// assim que este teste passou no Linux e reprovou no Windows sob -race,
+	// com 40 ms a menos, exatamente dois quadros.
+	select {
+	case <-h.audio.Drained():
+	case <-time.After(2 * time.Second):
+		t.Fatal("o audio falso nao terminou de ser entregue")
+	}
 	h.hot.ReleaseDictate()
 	h.waitState(domain.StateIdle)
 
@@ -496,4 +513,94 @@ func tom(freq float64, d time.Duration, amp float32) []float32 {
 		s[i] = amp * float32(math.Sin(2*math.Pi*freq*float64(i)/float64(f.SampleRate)))
 	}
 	return s
+}
+
+// --- toque acidental no atalho (hotkeys.minHoldMs) ---
+//
+// Mede o TEMPO DE TECLA, nao a duracao do audio: sao coisas diferentes, e so
+// esta distingue "nao quis" de "quis e falou pouco". Antes disto, roçar o
+// atalho produzia um pop-up entrando com animacao e saindo com mensagem de
+// erro.
+
+// segurarPor simula press e release separados por `d`, sem dormir: sao dois
+// carimbos de tempo.
+func segurarPor(h *harness, d time.Duration) {
+	agora := time.Now()
+	h.hot.EmitEm(ports.ActionDictate, ports.KindPressed, agora)
+	h.waitState(domain.StateRecording)
+	h.hot.EmitEm(ports.ActionDictate, ports.KindReleased, agora.Add(d))
+}
+
+func TestToqueAcidentalNoAtalhoNaoVaiAoMotor(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) { c.Hotkeys.MinHoldMillis = 250 })
+
+	segurarPor(h, 80*time.Millisecond)
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 0 {
+		t.Errorf("o motor nao deveria ter sido chamado, foi %d vez(es)", n)
+	}
+	if n := len(h.inj.Texts()); n != 0 {
+		t.Errorf("nada deveria ter sido colado, colou %d", n)
+	}
+}
+
+// SILENCIO, e nao mensagem de erro. O piso de duracao do audio avisa "fala
+// curta demais" porque la o usuario QUIS ditar; aqui ele nao quis nada, e um
+// aviso vermelho a cada roçar no atalho seria ruido.
+func TestToqueAcidentalNaoReclama(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) { c.Hotkeys.MinHoldMillis = 250 })
+
+	segurarPor(h, 80*time.Millisecond)
+	h.waitState(domain.StateIdle)
+	time.Sleep(120 * time.Millisecond) // deixa qualquer evento atrasado chegar
+
+	for _, e := range h.bus.Drain() {
+		if e.Type == uibridge.EventSessionError {
+			t.Errorf("toque acidental nao deveria publicar erro: %+v", e.Payload)
+		}
+	}
+}
+
+// Segurar de verdade continua ditando: o piso nao pode engolir uso legitimo.
+func TestSegurarAcimaDoMinimoDitaNormalmente(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) { c.Hotkeys.MinHoldMillis = 250 })
+
+	segurarPor(h, 900*time.Millisecond)
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 1 {
+		t.Errorf("o motor deveria ter sido chamado uma vez, foi %d", n)
+	}
+}
+
+// Zero desliga o piso, como em todos os outros minimos do projeto.
+func TestMinHoldZeroDesligaOPiso(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) { c.Hotkeys.MinHoldMillis = 0 })
+
+	segurarPor(h, time.Millisecond)
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 1 {
+		t.Errorf("com o piso desligado o ditado deveria seguir, motor = %d", n)
+	}
+}
+
+// Relogio torto ou par de eventos fora de ordem: o release vem carimbado
+// ANTES do press. A duracao negativa e menor que qualquer minimo, e sem guarda
+// o ditado sumiria em silencio -- o modo de falha mais dificil de diagnosticar,
+// porque nao deixa mensagem.
+func TestDuracaoNegativaNaoViraToqueAcidental(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) { c.Hotkeys.MinHoldMillis = 250 })
+
+	agora := time.Now()
+	h.hot.EmitEm(ports.ActionDictate, ports.KindPressed, agora)
+	h.waitState(domain.StateRecording)
+	// Release carimbado meio segundo ANTES do press.
+	h.hot.EmitEm(ports.ActionDictate, ports.KindReleased, agora.Add(-500*time.Millisecond))
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 1 {
+		t.Errorf("na duvida o ditado deveria seguir, motor = %d", n)
+	}
 }

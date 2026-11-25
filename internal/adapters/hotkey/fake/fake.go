@@ -71,8 +71,17 @@ func (l *Listener) Close() error {
 
 // Emit injeta um evento. Bloqueia por no maximo 1 s para nao pendurar o teste.
 func (l *Listener) Emit(a ports.HotkeyAction, k ports.HotkeyKind) {
+	l.EmitEm(a, k, time.Now())
+}
+
+// EmitEm publica um evento com o instante escolhido.
+//
+// Existe para o teste medir o TEMPO DE TECLA (hotkeys.minHoldMs) sem dormir:
+// um press e um release a 500 ms de distancia sao dois carimbos de tempo, nao
+// meio segundo de espera multiplicado por cada caso de teste.
+func (l *Listener) EmitEm(a ports.HotkeyAction, k ports.HotkeyKind, em time.Time) {
 	select {
-	case l.events <- ports.HotkeyEvent{Action: a, Kind: k, At: time.Now()}:
+	case l.events <- ports.HotkeyEvent{Action: a, Kind: k, At: em}:
 	case <-time.After(time.Second):
 	}
 }
