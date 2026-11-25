@@ -1,26 +1,126 @@
 /*
-  O pop-up é desenhado em uma janela sem borda e translúcida; o fundo da página
-  precisa ser transparente para que só o cartão apareça.
-*/
-body.overlay { background: transparent; overflow: hidden; user-select: none; }
+  Pop-up do atalho.
 
-.overlay-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 4px;
-  border-radius: 14px;
-  background: rgba(16, 18, 24, 0.92);
-  border: 1px solid #2a2e37;
+  Desenhado em uma janela sem borda e translúcida: o fundo da PÁGINA precisa
+  ser transparente para que só o cartão apareça, e a margem em volta do cartão
+  é o que dá espaço para a sombra — sem ela a sombra seria cortada na borda da
+  janela.
+
+  O pop-up aparece por cima do trabalho do usuário várias vezes por dia. Isso
+  impõe duas regras ao visual:
+
+    1. nada pisca nem se move sem significar algo. A única animação é a onda,
+       que é dado (o nível do microfone), e o pulso da pílula enquanto grava;
+    2. ele tem de ser legível sobre QUALQUER fundo — um editor claro, um
+       terminal preto, um vídeo. Daí o fundo opaco do cartão e a borda clara,
+       em vez de um vidro translúcido que some sobre conteúdo claro.
+*/
+body.overlay {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  /* cursor: default mesmo sem nada clicável: com WS_EX_TRANSPARENT o cursor
+     vem da janela de baixo, mas em um navegador comum (os testes) o texto
+     mostraria o cursor de seleção e daria a impressão de ser selecionável. */
+  cursor: default;
 }
 
-.indicator { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-.indicator[data-state="recording"]    { background: var(--danger); }
-.indicator[data-state="transcribing"] { background: var(--accent); }
-.indicator[data-state="injecting"]    { background: var(--ok); }
+.overlay-card {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 14px;
+  align-items: center;
+  margin: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--sombra-alta);
+}
 
-.overlay-text  { margin: 0; font-size: 13px; max-width: 420px; }
-.overlay-timer { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* --- a arte: a lua da marca --- */
+.overlay-arte {
+  display: grid;
+  place-items: center;
+  height: 84px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.overlay-arte .marca-icone { width: 46px; height: 46px; }
 
-#waveform { display: block; }
+/* A lua fica na cor da marca em todos os estados normais, e so vira vermelha
+   no erro.
+   
+   A versao anterior pintava a lua de vermelho ao gravar, e era ambigua: na
+   onda, vermelho ja significa CLIPPING (o microfone saturou). Duas coisas
+   diferentes com a mesma cor na mesma janela de 440px. Quem carrega o estado
+   aqui e a pilula, que diz a cor E a palavra. */
+.overlay-card[data-state="error"] .marca-icone { color: var(--danger); }
+
+/* Ao gravar, a lua respira. Movimento, nao cor: nao disputa com a onda. */
+.overlay-card[data-state="recording"] .marca-icone { animation: respirar 2.4s ease-in-out infinite; }
+
+@keyframes respirar {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .62; }
+}
+
+/* --- corpo --- */
+.overlay-corpo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 84px;
+}
+
+.overlay-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.overlay-timer {
+  font-size: var(--t-xs);
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+#waveform {
+  display: block;
+  width: 320px;
+  height: 38px;
+}
+
+/* Fora de 'recording' nao chegam niveis e o canvas fica limpo. Escondido em
+   vez de vazio: 38px de nada no meio do cartao empurram a transcricao para o
+   rodape e fazem o pop-up parecer quebrado justamente no momento em que o
+   usuario esta lendo o resultado. */
+.overlay-card:not([data-state="recording"]) #waveform { display: none; }
+
+.overlay-text {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fg);
+  /* Duas linhas no máximo: a janela tem altura fixa, e um texto longo empurraria
+     o resto para fora em vez de ser cortado de forma visível. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* A transcrição final não é um rótulo de estado: muda o peso para o usuário
+   perceber que agora está lendo o que ele falou. */
+.overlay-card[data-state="injecting"] .overlay-text,
+.overlay-card.tem-texto .overlay-text {
+  font-weight: 500;
+  color: var(--fg);
+}

@@ -148,6 +148,39 @@ do frontend que conhece o objeto global do Wails. A regra existia no
 | `transcript.final recarrega o histórico quando a aba está visível` / `…não recarrega o histórico oculto` | nenhuma consulta ao banco por ditado quando ninguém está vendo |
 | `protocolo incompatível para a UI com erro` | divergência de `protocolVersion` **para** a UI em vez de desenhar telas que ela não entende (regra 3 do `frontend/README.md`) |
 | `falha no ListHistory mostra o erro em vez de tela vazia` | erro do backend vira mensagem, não tela em branco |
+| `a janela abre no Início` / `o Início mostra modelo, microfone e atalho prontos` | a tela de chegada responde "dá para ditar agora?" sem o usuário abrir nada |
+| `o Início desenha o atalho como teclas` | a combinação vem do backend como `ctrl+alt+space`; mostrar isso cru obrigaria o usuário a traduzir |
+| `sem modelo pronto o Início manda escolher um` / `…leva para Modelos` | um aviso sem saída obriga o usuário a procurar sozinho onde resolver |
+| `o cabeçalho descreve a aba aberta` | título e subtítulo acompanham a tela; a saudação só existe no Início |
+| `quadro de níveis sem cronômetro não escreve NaN` | encontrado **ao gerar as imagens**: um quadro sem `elapsedMs` escrevia `NaN s` no pop-up |
+
+Dois destes nasceram de defeitos que o redesenho expôs, e vale registrar como:
+
+- **a navegação não travava.** O `protocolo incompatível` só afirmava que
+  nenhuma aba tinha sido *montada*. Quando o arcabouço passou a clicar numa aba
+  depois do boot, o teste reprovou: `iniciar()` parava, mas os botões já estavam
+  ligados, e um clique montava exatamente as telas que a janela acabara de
+  declarar que não entende. O teste hoje confere as duas coisas — nada montado
+  **e** a navegação desabilitada.
+- **`NaN s` no pop-up.** Apareceu numa imagem gerada com um quadro de níveis
+  sem `elapsedMs`. O contrato de `uibridge` diz que o campo existe, mas esta é a
+  janela que abre por cima do trabalho do usuário: ela não pode mostrar lixo por
+  causa de um quadro torto.
+
+### Aparência: revisão humana, não teste de pixel
+
+Não há comparação de screenshot, e é uma decisão ([ADR-010](DECISOES.md)): um
+teste de pixel quebraria a cada ajuste de CSS sem apontar defeito real. O que
+falta quando não há teste de pixel não é a comparação — é **olhar**:
+
+```bash
+node scripts/screenshot-ui.mjs
+```
+
+Dez telas em `docs/telas/`, nos dois temas, geradas pelo **mesmo arcabouço**
+dos testes (`scripts/ui-harness.mjs`): mesmo backend falso, mesmos dados. Se as
+imagens viessem de uma montagem própria, mostrariam um app diferente do que os
+testes verificam, e a revisão visual deixaria de valer como revisão.
 | `erro de validação do backend aparece na barra de status` | o texto exibido é o que o backend mandou, em pt-BR (regra 5) |
 
 **Não há comparação de screenshot.** Um teste de pixel quebraria a cada ajuste

@@ -7,215 +7,26 @@
 // de Wails, nem de WebView2, nem de Windows para ser verificada — só de um
 // Chromium e de um backend falso.
 //
-// O QUE ELE NÃO COBRE. A aparência (não há comparação de screenshot), o
-// comportamento dentro do WebView2 (que é Chromium, mas não este), e o pop-up
-// flutuante, que depende de janela Win32 e está bloqueado no R-01.
+// O QUE ELE NÃO COBRE. A aparência: não há comparação de screenshot, porque um
+// teste de pixel quebraria a cada ajuste de CSS sem apontar defeito real — para
+// revisão visual existe `screenshot-ui.mjs`, que usa este mesmo arcabouço. E
+// não cobre o comportamento dentro do WebView2 (que é Chromium, mas não este)
+// nem a janela Win32 do pop-up, que tem testes próprios em Go.
 //
 // USO:
 //   node scripts/test-ui.mjs            # modo normal
 //   node scripts/test-ui.mjs --headed   # abre o navegador (depuração local)
 
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+// --- arcabouço de teste ---
 
-// createRequire em vez de `import { chromium } from 'playwright'`: a resolucao
-// de modulos ES nao honra NODE_PATH, entao um playwright instalado
-// globalmente (o caso em varios ambientes de CI e container) nao seria
-// encontrado por um import estatico. A resolucao do require acha tanto o
-// global quanto um node_modules local.
+import { createRequire } from 'node:module';
+import { servir, abrirJanela, abrirPopup, ultimaPagina } from './ui-harness.mjs';
+
 const requireCJS = createRequire(import.meta.url);
 const { chromium } = requireCJS('playwright');
 
-const raiz = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'frontend');
-
-const TIPOS = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-};
-
-/** Servidor estático mínimo. Módulos ES não carregam de file:// (CORS). */
-function servir() {
-  return new Promise((resolve) => {
-    const srv = createServer(async (req, res) => {
-      try {
-        // normalize + prefixo conferido: impede que "..%2f" saia da pasta.
-        const rel = normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^(\.\.[/\\])+/, '');
-        const caminho = join(raiz, rel);
-        if (!caminho.startsWith(raiz)) { res.writeHead(403).end(); return; }
-        const corpo = await readFile(caminho);
-        res.writeHead(200, { 'content-type': TIPOS[extname(caminho)] ?? 'application/octet-stream' });
-        res.end(corpo);
-      } catch {
-        res.writeHead(404).end();
-      }
-    });
-    srv.listen(0, '127.0.0.1', () => resolve({ srv, porta: srv.address().port }));
-  });
-}
-
-// --- backend falso, espelhando uibridge.API ---
-//
-// Mora numa string porque roda DENTRO da página, via addInitScript. As chamadas
-// ficam registradas em window.__chamadas para o teste afirmar o que a UI pediu.
-const STUB = `
-window.__LUNNA_NO_AUTOBOOT = true;
-window.__chamadas = [];
-window.__ouvintes = {};
-
-const registrar = (nome, args) => { window.__chamadas.push({ nome, args }); };
-
-window.__estado = {
-  protocolVersion: 1,
-  historico: [
-    { id: 1, createdAt: '2026-11-24T10:00:00Z', text: 'subir o cluster com kubectl apply',
-      modelId: 'ggml-small', mode: 'prose', audioMs: 2500, latencyMs: 900,
-      appName: 'WindowsTerminal.exe', injected: true },
-    { id: 2, createdAt: '2026-11-24T10:05:00Z', text: 'texto com <script> e & para provar escape',
-      modelId: 'ggml-small', mode: 'prompt', audioMs: 1200, latencyMs: 700,
-      appName: 'code.exe', injected: false },
-  ],
-  config: {
-    version: 1,
-    hotkeys: { dictate: 'ctrl+alt+space', cancel: 'ctrl+alt+x', togglePromptMode: '', releasePollMillis: 15 },
-    audio: { deviceId: '', frameMillis: 20, minSegmentMillis: 300, maxSegmentSeconds: 120 },
-    whisper: { binaryPath: '', host: '127.0.0.1', port: 0, threads: 0, gpu: 'auto',
-               temperature: 0, beamSize: 0, startupTimeoutMs: 20000, requestTimeoutMs: 120000,
-               maxRestarts: 3, initialPromptBudget: 700, extraArgs: [] },
-    model: { active: 'ggml-small', language: 'pt', allowDownload: true },
-    output: { method: 'paste', restoreClipboard: true, restoreDelayMillis: 150, typeIntervalMillis: 0 },
-    history: { enabled: true, retentionDays: 0 },
-    ui: { startMinimized: false },
-  },
-  dispositivos: [
-    { id: 'mic-1', name: 'Microfone do headset', isDefault: true },
-    { id: 'mic-2', name: 'Webcam', isDefault: false },
-  ],
-  modelos: [
-    { id: 'ggml-small', displayName: 'Small (padrao)', status: 'ready', sizeBytes: 487601967, active: true },
-    { id: 'ggml-large-v3-turbo', displayName: 'Large v3 Turbo', status: 'absent', sizeBytes: 1624555275, active: false },
-  ],
-  termos: [
-    { id: 1, term: 'Kubernetes', variants: ['cubernetes', 'kubernets'], weight: 1, enabled: true },
-  ],
-  // Erros a injetar: nome do método -> mensagem.
-  falhas: {},
-};
-
-const talvezFalhar = (nome) => {
-  const msg = window.__estado.falhas[nome];
-  if (msg) return Promise.reject(new Error(msg));
-  return null;
-};
-
-window.runtime = {
-  EventsOn: (nome, h) => {
-    (window.__ouvintes[nome] ||= []).push(h);
-    return () => {};
-  },
-};
-
-// Dispara um evento do backend, como o Wails faria.
-window.__emitir = (nome, payload) => {
-  for (const h of window.__ouvintes[nome] ?? []) h(payload);
-};
-
-window.go = { app: { Service: {
-  Handshake: () => Promise.resolve({
-    protocolVersion: window.__estado.protocolVersion, appVersion: '1.2.3', commit: 'abc1234' }),
-
-  ListHistory: (busca, limite, offset) => {
-    registrar('ListHistory', [busca, limite, offset]);
-    const f = talvezFalhar('ListHistory'); if (f) return f;
-    const itens = busca
-      ? window.__estado.historico.filter((h) => h.text.includes(busca))
-      : window.__estado.historico;
-    return Promise.resolve(itens);
-  },
-  DeleteHistory: (id) => {
-    registrar('DeleteHistory', [id]);
-    window.__estado.historico = window.__estado.historico.filter((h) => h.id !== id);
-    return Promise.resolve();
-  },
-  PasteAgain: (id) => { registrar('PasteAgain', [id]);
-    const f = talvezFalhar('PasteAgain'); if (f) return f;
-    return Promise.resolve(); },
-
-  GetConfig: () => { registrar('GetConfig', []);
-    const f = talvezFalhar('GetConfig'); if (f) return f;
-    return Promise.resolve(structuredClone(window.__estado.config)); },
-  SetConfig: (patch) => {
-    registrar('SetConfig', [structuredClone(patch)]);
-    const f = talvezFalhar('SetConfig'); if (f) return f;
-    return Promise.resolve();
-  },
-  ListDevices: () => { registrar('ListDevices', []); return Promise.resolve(window.__estado.dispositivos); },
-  TestHotkey: (combo) => { registrar('TestHotkey', [combo]);
-    const f = talvezFalhar('TestHotkey'); if (f) return f;
-    return Promise.resolve(); },
-
-  ListModels: () => { registrar('ListModels', []); return Promise.resolve(window.__estado.modelos); },
-  DownloadModel: (id) => { registrar('DownloadModel', [id]); return Promise.resolve(); },
-  SelectModel: (id) => { registrar('SelectModel', [id]);
-    const f = talvezFalhar('SelectModel'); if (f) return f;
-    return Promise.resolve(); },
-  RemoveModel: (id) => { registrar('RemoveModel', [id]); return Promise.resolve(); },
-
-  ListTerms: () => { registrar('ListTerms', []); return Promise.resolve(window.__estado.termos); },
-  UpsertTerm: (t) => {
-    registrar('UpsertTerm', [structuredClone(t)]);
-    const f = talvezFalhar('UpsertTerm'); if (f) return f;
-    if (!t.id) { t = { ...t, id: window.__estado.termos.length + 1 }; window.__estado.termos.push(t); }
-    return Promise.resolve(t);
-  },
-  DeleteTerm: (id) => {
-    registrar('DeleteTerm', [id]);
-    window.__estado.termos = window.__estado.termos.filter((x) => x.id !== id);
-    return Promise.resolve();
-  },
-
-  Diagnostics: () => { registrar('Diagnostics', []);
-    return Promise.resolve({ versao: '1.2.3', dataDir: 'C:/Users/x/AppData/Roaming/lunna-speak',
-      motor: { running: true, modelId: 'ggml-small' } }); },
-}}};
-`;
-
-/**
- * Abre o pop-up com o shim do runtime instalado.
- *
- * Espelha o que o host Go faz em internal/adapters/overlay: injeta
- * webview2-shim.js ANTES de qualquer script da página (lá é
- * AddScriptToExecuteOnDocumentCreated, aqui é addInitScript) e depois entrega
- * eventos chamando window.__lunnaOverlayPost.
- *
- * Nenhum WebView2 envolvido: é o mesmo código rodando num Chromium comum, que
- * é o que a separação do bridge.js torna possível.
- */
-async function abrirPopup(browser, base) {
-  const shim = await readFile(new URL('../frontend/overlay/webview2-shim.js', import.meta.url), 'utf8');
-  const pagina = await browser.newPage();
-  paginaAtual = pagina;
-  const erros = [];
-  pagina.on('pageerror', (e) => erros.push(e.message));
-  pagina.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
-
-  await pagina.addInitScript(shim);
-  await pagina.goto(`${base}/overlay/index.html`);
-  pagina.__erros = erros;
-  // Entrega um evento como o host entregaria.
-  pagina.emitir = (type, payload) =>
-    pagina.evaluate(({ t, p }) => window.__lunnaOverlayPost({ type: t, payload: p }), { t: type, p: payload });
-  return pagina;
-}
-
-// --- arcabouço de teste ---
-
 let passou = 0;
 const falhas = [];
-let paginaAtual = null;
 
 async function teste(nome, fn) {
   try {
@@ -239,25 +50,6 @@ function conferirIgual(obtido, querido, msg) {
   if (a !== b) throw new Error(`${msg}: obtido ${a}, quer ${b}`);
 }
 
-/** Abre a janela principal com o stub instalado e o boot já concluído. */
-async function abrirJanela(browser, base, prepararEstado = null) {
-  const pagina = await browser.newPage();
-  paginaAtual = pagina;
-  const errosDeConsole = [];
-  pagina.on('pageerror', (e) => errosDeConsole.push(e.message));
-  pagina.on('console', (m) => { if (m.type() === 'error') errosDeConsole.push(m.text()); });
-
-  await pagina.addInitScript(STUB);
-  await pagina.goto(`${base}/main/index.html`);
-  if (prepararEstado) await pagina.evaluate(prepararEstado);
-  await pagina.evaluate(async () => {
-    const m = await import('./main.js');
-    await m.iniciar();
-  });
-  pagina.__erros = errosDeConsole;
-  return pagina;
-}
-
 async function main() {
   const { srv, porta } = await servir();
   const base = `http://127.0.0.1:${porta}`;
@@ -274,6 +66,7 @@ async function main() {
     conferir(p.__erros.length === 0, `erros no console: ${p.__erros.join('; ')}`);
     await p.close();
   });
+
 
   // O ponto que mais importa num frontend sem framework: texto do usuário
   // nunca é interpretado como HTML.
@@ -302,7 +95,7 @@ async function main() {
   await teste('excluir uma entrada chama o backend e some da lista', async () => {
     const p = await abrirJanela(browser, base);
     await p.waitForSelector('#history-list .item');
-    await p.locator('#history-list .item').first().getByText('excluir').click();
+    await p.locator('#history-list .item').first().getByRole('button', { name: 'excluir' }).click();
     await p.waitForFunction(() => document.querySelectorAll('#history-list .item').length === 1);
     const c = await p.evaluate(() => window.__chamadas.find((x) => x.nome === 'DeleteHistory'));
     conferirIgual(c.args, [1], 'id excluído');
@@ -314,7 +107,7 @@ async function main() {
       window.__estado.falhas.PasteAgain = 'o clipboard está bloqueado por outro programa';
     });
     await p.waitForSelector('#history-list .item');
-    await p.locator('#history-list .item').first().getByText('colar de novo').click();
+    await p.locator('#history-list .item').first().getByRole('button', { name: 'colar de novo' }).click();
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
     const msg = await p.locator('#status-bar').textContent();
     conferir(msg.includes('clipboard'), `a mensagem do backend deveria aparecer, veio: ${msg}`);
@@ -445,7 +238,7 @@ async function main() {
 
     const ativo = p.locator('#models-list .item[data-id="ggml-small"]');
     conferir(await ativo.getByText('em uso').count() > 0, 'o modelo ativo deveria estar marcado');
-    conferirIgual(await ativo.getByText('remover').count(), 0, 'remover no modelo em uso');
+    conferirIgual(await ativo.getByRole('button', { name: 'remover' }).count(), 0, 'remover no modelo em uso');
 
     const ausente = p.locator('#models-list .item[data-id="ggml-large-v3-turbo"]');
     conferir(await ausente.getByText('baixar e usar').count() > 0, 'o ausente deveria oferecer download');
@@ -545,12 +338,22 @@ async function main() {
   // Divergência de protocolo é erro, não aviso: a UI para em vez de desenhar
   // telas com payloads que não entende (regra 3 do frontend/README.md).
   await teste('protocolo incompatível para a UI com erro', async () => {
-    const p = await abrirJanela(browser, base, () => { window.__estado.protocolVersion = 999; });
+    // `null` na aba: aqui a janela abre e fica onde está, porque o que se
+    // afirma é justamente que NADA foi montado.
+    const p = await abrirJanela(browser, base, () => { window.__estado.protocolVersion = 999; }, null);
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
     const msg = await p.locator('#status-bar').textContent();
     conferir(msg.includes('protocolo'), `deveria citar o protocolo: ${msg}`);
     // E não deve ter montado nenhuma aba.
     conferirIgual(await p.locator('#history-list').count(), 0, 'abas montadas apesar da divergência');
+
+    // A navegação também tem de estar travada. Sem isto a UI só deixava de
+    // desenhar a PRIMEIRA aba: um clique montava exatamente as telas que ela
+    // acabou de declarar que não entende.
+    const botao = p.locator('.tabs button[data-tab="history"]');
+    conferirIgual(await botao.isDisabled(), true, 'a navegação deveria estar travada');
+    await botao.click({ force: true }).catch(() => {});
+    conferirIgual(await p.locator('#history-list').count(), 0, 'o clique montou a aba mesmo assim');
     await p.close();
   });
 
@@ -563,6 +366,86 @@ async function main() {
       (await p.locator('#history-list .erro').textContent()).includes('banco de dados'),
       'a mensagem do backend deveria aparecer',
     );
+    await p.close();
+  });
+
+  // --- aba Início ---
+  //
+  // A tela que o usuário vê ao abrir. O que ela promete é responder a uma
+  // pergunta só, "dá para ditar agora?", e é isso que estes testes cobram.
+
+  await teste('a janela abre no Início', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    conferirIgual(await p.locator('#tab-home').isVisible(), true, 'Início deveria estar visível');
+    conferirIgual(
+      await p.locator('.tabs button[data-tab="home"]').getAttribute('aria-selected'), 'true',
+      'o botão do Início deveria estar marcado');
+    await p.close();
+  });
+
+  await teste('o Início mostra modelo, microfone e atalho prontos', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('#tab-home .grade-status');
+    const texto = await p.locator('#tab-home').textContent();
+    conferir(texto.includes('Small'), `deveria citar o modelo ativo: ${texto}`);
+    conferir(texto.includes('Microfone do headset') || texto.includes('padrão do sistema'),
+      `deveria citar o microfone: ${texto}`);
+    conferir(texto.includes('Pronto para ditar'), 'deveria dizer que está pronto');
+    await p.close();
+  });
+
+  // O atalho vem do backend como "ctrl+alt+space". Mostrar isso cru obriga o
+  // usuário a traduzir; a tela desenha tecla por tecla.
+  await teste('o Início desenha o atalho como teclas', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('#tab-home .combo');
+    const teclas = await p.locator('#tab-home .hero-atalho .tecla').allTextContents();
+    conferirIgual(teclas.join('|'), 'Ctrl|Alt|Espaço', 'as teclas do atalho');
+    await p.close();
+  });
+
+  // Sem modelo pronto o app não dita, e a tela inicial é o lugar onde isso tem
+  // de aparecer — não uma aba de modelos que o usuário ainda não sabe que
+  // existe.
+  await teste('sem modelo pronto o Início manda escolher um', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
+    }, null);
+    await p.waitForSelector('#tab-home .hero');
+    const texto = await p.locator('#tab-home .hero').textContent();
+    conferir(texto.includes('Falta um modelo'), `deveria avisar da falta: ${texto}`);
+    conferir(texto.includes('Escolher modelo'), 'deveria oferecer o caminho para resolver');
+    await p.close();
+  });
+
+  // O botão leva para a aba de modelos: um aviso sem saída obriga o usuário a
+  // procurar sozinho onde resolver.
+  await teste('o Início leva para Modelos quando falta o modelo', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
+    }, null);
+    await p.locator('#tab-home').getByRole('button', { name: 'Escolher modelo' }).click();
+    await p.waitForSelector('#models-list');
+    conferirIgual(await p.locator('#tab-models').isVisible(), true, 'deveria ter ido para Modelos');
+    await p.close();
+  });
+
+  // O subtítulo do cabeçalho descreve a tela aberta. Antes era uma frase fixa
+  // que repetia o cartão do Início e não dizia nada nas outras abas.
+  await teste('o cabeçalho descreve a aba aberta', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    const inicio = await p.locator('.subtitulo').textContent();
+    await p.locator('.tabs button[data-tab="models"]').click();
+    const modelos = await p.locator('.subtitulo').textContent();
+    conferir(inicio.length > 0 && modelos.length > 0, 'os dois deveriam ter texto');
+    conferir(inicio !== modelos, `o subtítulo deveria mudar com a aba: ${inicio}`);
+
+    // E o título também: a saudação é um cumprimento de chegada, e repetida
+    // acima de uma lista de modelos vira ruído.
+    conferirIgual(await p.locator('#saudacao').textContent(), 'Modelos de voz', 'título da aba');
+    await p.locator('.tabs button[data-tab="home"]').click();
+    conferir(/^(Bom dia|Boa tarde|Boa noite|Boa madrugada)!$/.test(await p.locator('#saudacao').textContent()),
+      'o Início deveria saudar');
     await p.close();
   });
 
@@ -683,6 +566,25 @@ async function main() {
     await p.close();
   });
 
+  // Encontrado ao gerar as imagens da interface: um quadro de níveis sem
+  // elapsedMs escrevia "NaN s" no pop-up. O contrato de uibridge diz que o
+  // campo existe, mas esta é a janela que abre por cima do trabalho do
+  // usuário -- ela não pode mostrar lixo por causa de um quadro torto.
+  await teste('quadro de níveis sem cronômetro não escreve NaN', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', { bands: [0.3, 0.6, 0.2], rms: 0.4, peak: 0.6 });
+    await p.waitForTimeout(120);
+    const t = await p.locator('#overlay-timer').textContent();
+    conferir(!t.includes('NaN'), `cronômetro com lixo: ${t}`);
+
+    // E com o campo presente ele volta a mostrar o tempo.
+    await p.emitir('audio.levels', { bands: [0.3], rms: 0.4, peak: 0.6, elapsedMs: 2500 });
+    await p.waitForFunction(() => document.getElementById('overlay-timer').textContent.includes('2,5')
+      || document.getElementById('overlay-timer').textContent.includes('2.5'));
+    await p.close();
+  });
+
   await browser.close();
   srv.close();
 
@@ -696,6 +598,7 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
-  if (paginaAtual) console.error('erros da página:', paginaAtual.__erros);
+  const ultima = ultimaPagina();
+  if (ultima) console.error('erros da página:', ultima.__erros);
   process.exit(1);
 });

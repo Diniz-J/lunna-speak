@@ -59,10 +59,14 @@ type Options struct {
 
 // tamanhoPadrao e o tamanho do cartao do pop-up.
 //
-// Casa com frontend/overlay/overlay.css: a onda de frequencia tem 320px de
-// largura, e o cartao a envolve com folga. Mudar aqui sem mudar la corta a
-// onda ou deixa borda sobrando.
-var tamanhoPadrao = Size{W: 380, H: 120}
+// Casa com frontend/overlay/overlay.css, e a conta e esta: 6px de margem de
+// cada lado (o espaco da sombra), 14px de padding, a arte de 84px, 14px de
+// intervalo e a onda de 320px -- 452 no total, com 440 porque a onda pode
+// encolher um pouco sem prejuizo. Na altura: 84px de arte mais o padding e a
+// margem.
+//
+// Mudar aqui sem mudar la corta a onda ou deixa borda sobrando.
+var tamanhoPadrao = Size{W: 440, H: 132}
 
 // Overlay controla o pop-up.
 //

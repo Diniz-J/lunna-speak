@@ -407,3 +407,50 @@ exige disciplina: o stub precisa implementar a mesma interface (garantido por
 `var _ ports.X = (*T)(nil)` nos dois arquivos). Em troca, `go build ./...`,
 `go vet ./...` e `go test ./...` rodam em Linux, e o ciclo completo de ditado
 tem teste de integração com fakes — sem Windows, sem whisper-server, sem SQLite.
+
+## ADR-010 — Identidade visual própria, em tokens CSS, sem framework nem fonte embutida
+
+**Contexto.** A interface funcionava e era feia: abas genéricas, um azul de
+template, tipografia do sistema sem escolha nenhuma e linhas de largura cheia
+desperdiçando uma janela de 980 px. Isso não é só gosto. O app aparece para o
+usuário em dois lugares muito diferentes — a janela de configuração, aberta de
+vez em quando, e o pop-up, que surge por cima do trabalho dele várias vezes por
+dia — e os dois precisam ser reconhecíveis como a mesma coisa num relance.
+
+**Decisão.** Um sistema de design mínimo, em três partes:
+
+1. **`frontend/shared/base.css` é a única fonte de cor, forma e tipografia.**
+   Tudo em custom properties no `:root`, com o tema claro redefinido sob
+   `prefers-color-scheme` e sob um `data-theme` explícito. Nenhum arquivo
+   abaixo dele escreve um literal de cor — trocar a paleta inteira é uma edição
+   só. O `overlay.js` lê `--accent` e `--danger` com `getComputedStyle` para
+   pintar o canvas da onda, em vez de repetir o hexadecimal.
+2. **Ícones em SVG inline** (`frontend/shared/icons.js`), criados com
+   `createElementNS`.
+3. **A fonte é a do sistema:** `Segoe UI Variable` primeiro.
+
+A direção visual é lunar, pelo nome do produto: fundo de noite, acento de luar
+frio, e as cores de estado (ok, atenção, erro) quentes de propósito, para serem
+as únicas coisas que chamam atenção.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Tailwind, Bootstrap ou outro framework CSS | exigiria build step, que o ADR-001 descartou; e o peso do framework é o oposto do que um app offline de 2 telas precisa |
+| Embutir uma fonte (Inter, Nunito) no binário | +300 KB para fugir de uma fonte que o Windows 11 já tem e que faz o app parecer nativo. O app é só-Windows (ADR-001): não há plataforma onde a fonte do sistema falte |
+| Fonte de ícones ou arquivos `.svg` soltos | mais um arquivo para faltar no `embed`, mais um pedido ao servidor de assets do pop-up, e `<img src>` não herda `currentColor` — que é o que faz o ícone acender junto com a aba ativa |
+| `innerHTML` para injetar o SVG | a regra do frontend é que nada entra no DOM por string. Abrir a exceção para o que é nosso abre o caminho para passar dado do backend por ali depois; `createElementNS` custa três linhas e fecha a porta |
+| Só tema escuro | o WebView2 nem sempre herda a preferência do sistema, e um pop-up claro sobre um editor claro é o caso comum de quem trabalha de dia |
+
+**Trade-offs.** Um sistema próprio significa que ninguém mais o conhece: não há
+documentação externa nem exemplos prontos, e cada componente novo é trabalho
+manual. É o preço de não ter build step. Em troca, o CSS inteiro das duas
+janelas cabe em ~700 linhas legíveis, não há dependência de runtime, e o
+`shared/base.css` serve de documentação da paleta para quem chegar depois.
+
+Vale registrar o que esta decisão **não** cobre: aparência não tem teste
+automatizado. Os testes de UI cobrem comportamento, e um teste de pixel
+quebraria a cada ajuste de CSS sem apontar defeito real. O que existe no lugar
+é `scripts/screenshot-ui.mjs`, que gera as imagens das telas para revisão
+humana e para o README.

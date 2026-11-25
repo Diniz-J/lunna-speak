@@ -20,12 +20,22 @@
     Um "botão de fechar" aqui quebra a função principal do produto. Se algum
     dia for preciso interagir com o pop-up, a conversa é outra: mudar o
     desenho, não adicionar o elemento.
+
+    Vale para o visual também: todo enfeite aqui é SVG ou CSS, sem um único
+    elemento que o navegador possa focar. O <svg> da marca é inserido por
+    overlay.js com aria-hidden e focusable="false" pelo mesmo motivo.
   -->
   <div class="overlay-card" aria-live="polite">
-    <span id="indicator" class="indicator" data-state="idle"></span>
-    <canvas id="waveform" width="320" height="48" aria-hidden="true"></canvas>
-    <p id="overlay-text" class="overlay-text">Fale...</p>
-    <span id="overlay-timer" class="overlay-timer">0,0 s</span>
+    <div class="overlay-arte" id="overlay-arte" aria-hidden="true"></div>
+
+    <div class="overlay-corpo">
+      <div class="overlay-topo">
+        <span id="indicator" class="pill" data-state="idle">pronto</span>
+        <span id="overlay-timer" class="overlay-timer"></span>
+      </div>
+      <canvas id="waveform" width="320" height="38" aria-hidden="true"></canvas>
+      <p id="overlay-text" class="overlay-text">Fale...</p>
+    </div>
   </div>
 
   <script type="module" src="../shared/bridge.js"></script>
