@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	hotkeyfake "github.com/Diniz-J/lunna-speak/internal/adapters/hotkey/fake"
 	injectfake "github.com/Diniz-J/lunna-speak/internal/adapters/inject/fake"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/storage/memory"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/vad/energy"
 	whisperfake "github.com/Diniz-J/lunna-speak/internal/adapters/whisper/fake"
 	"github.com/Diniz-J/lunna-speak/internal/app"
 	"github.com/Diniz-J/lunna-speak/internal/config"
@@ -66,9 +68,19 @@ func newHarness(t *testing.T, tune func(*config.Config)) *harness {
 		done: make(chan error, 1),
 	}
 
+	// O VAD e montado como o bootstrap monta: a partir da config. Assim o
+	// teste exercita a mesma ligacao que o app de verdade, em vez de uma
+	// montagem propria que poderia divergir dela.
+	var vad ports.VoiceActivityDetector
+	if cfg.Audio.VAD.Enabled {
+		quadros := max(cfg.Audio.VAD.HangoverMillis/max(cfg.Audio.FrameMillis, 1), 1)
+		vad = energy.New(cfg.Audio.VAD.ThresholdDB, quadros)
+	}
+
 	orq, err := app.New(app.Deps{
 		Config:      func() config.Config { return cfg },
 		Capture:     h.audio,
+		VAD:         vad,
 		Transcriber: h.whis,
 		Hotkeys:     h.hot,
 		Injector:    h.inj,
@@ -380,4 +392,108 @@ func TestNewRejeitaDependenciasFaltando(t *testing.T) {
 	if _, err := app.New(app.Deps{Config: config.Default}); err == nil {
 		t.Fatal("deveria falhar sem adaptadores")
 	}
+}
+
+// --- recorte de silencio e descarte de toque acidental ---
+//
+// Os dois filtros respondem a mesma pergunta: vale a pena acordar o motor com
+// este audio? Responder "nao" cedo economiza a inferencia inteira, que e a
+// parte mais lenta do ciclo (R-03).
+
+// silencio monta amostras de ruido de fundo, abaixo de qualquer limiar.
+func silencio(d time.Duration) []float32 {
+	n := domain.CanonicalFormat().FrameSamples(d)
+	s := make([]float32, n)
+	for i := range s {
+		s[i] = 0.0004 * float32(math.Sin(float64(i)*0.3))
+	}
+	return s
+}
+
+// Toque acidental no atalho: o usuario encostou e soltou, sem falar. Mandar
+// isso ao motor custaria a inferencia inteira para receber texto vazio
+// segundos depois.
+func TestToqueAcidentalNaoChegaAoMotor(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) {
+		c.Audio.VAD.Enabled = true
+		c.Audio.VAD.TrimSilence = true
+	})
+	h.audio.SetSamples(silencio(800 * time.Millisecond))
+
+	h.hot.PressDictate()
+	h.waitState(domain.StateRecording)
+	h.hot.ReleaseDictate()
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 0 {
+		t.Errorf("o motor nao deveria ter sido chamado, foi %d vez(es)", n)
+	}
+	if n := len(h.inj.Texts()); n != 0 {
+		t.Errorf("nada deveria ter sido colado, colou %d", n)
+	}
+}
+
+// O piso de duracao (audio.minSegmentMs) ja existia e nao tinha teste. Vale
+// COM OU SEM o VAD, porque e sobre duracao e nao sobre energia -- e agora ele
+// mede a fala RECORTADA, nao o segmento cru.
+func TestAudioCurtoDemaisNaoChegaAoMotor(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) {
+		c.Audio.MinSegmentMillis = 500
+	})
+	// Fala de verdade, mas curta: 200 ms, abaixo do piso de 500.
+	h.audio.SetSamples(tom(440, 200*time.Millisecond, 0.5))
+
+	h.hot.PressDictate()
+	h.waitState(domain.StateRecording)
+	h.hot.ReleaseDictate()
+	h.waitState(domain.StateIdle)
+
+	if n := h.whis.Count(); n != 0 {
+		t.Errorf("o motor nao deveria ter sido chamado, foi %d vez(es)", n)
+	}
+}
+
+// E o caso que paga a funcao: fala de verdade com silencio nas pontas chega
+// ao motor MENOR do que foi capturado.
+func TestOSilencioDasPontasNaoChegaAoMotor(t *testing.T) {
+	h := newHarness(t, func(c *config.Config) {
+		c.Audio.VAD.Enabled = true
+		c.Audio.VAD.TrimSilence = true
+	})
+	var amostras []float32
+	amostras = append(amostras, silencio(400*time.Millisecond)...)
+	amostras = append(amostras, tom(440, 500*time.Millisecond, 0.5)...)
+	amostras = append(amostras, silencio(400*time.Millisecond)...)
+	h.audio.SetSamples(amostras)
+
+	h.hot.PressDictate()
+	h.waitState(domain.StateRecording)
+	h.hot.ReleaseDictate()
+	h.waitState(domain.StateIdle)
+
+	req, ok := h.whis.LastRequest()
+	if !ok {
+		t.Fatal("o motor deveria ter sido chamado")
+	}
+	capturado := domain.CanonicalFormat().Duration(len(amostras))
+	if req.Segment.Duration() >= capturado {
+		t.Errorf("o segmento deveria ter encolhido: foi %v de %v capturados",
+			req.Segment.Duration(), capturado)
+	}
+	// E a fala tem de sobreviver inteira, com folga para a margem.
+	if req.Segment.Duration() < 500*time.Millisecond {
+		t.Errorf("a fala foi cortada: sobrou %v, quer ao menos 500ms",
+			req.Segment.Duration())
+	}
+}
+
+// tom monta uma senoide audivel, como a do audiofake.
+func tom(freq float64, d time.Duration, amp float32) []float32 {
+	f := domain.CanonicalFormat()
+	n := f.FrameSamples(d)
+	s := make([]float32, n)
+	for i := range s {
+		s[i] = amp * float32(math.Sin(2*math.Pi*freq*float64(i)/float64(f.SampleRate)))
+	}
+	return s
 }

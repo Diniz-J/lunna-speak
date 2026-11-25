@@ -6,17 +6,25 @@ import (
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 )
 
-// VoiceActivityDetector separa fala de silencio.
+// VoiceActivityDetector separa fala de silencio. Opcional: nil = desligado.
 //
-// Previsto na arquitetura, nao implementado nesta fase. Dois usos:
+// Dois usos, e os dois reduzem o que chega ao motor:
 //  1. recortar o silencio das pontas do segmento (menos audio = menos latencia);
 //  2. descartar acionamentos acidentais do atalho sem nenhuma fala.
 //
-// Contrato: Process e chamado por frame, na goroutine do pipeline, e deve ser
-// alocacao-zero no caminho comum. Reset limpa o estado entre sessoes.
+// Contrato:
+//   - Process e chamado por frame, na goroutine do pipeline, e deve ser
+//     alocacao-zero no caminho comum. Reset limpa o estado entre sessoes;
+//   - Trim recebe o segmento inteiro e devolve o trecho com fala. Recorta
+//     apenas as PONTAS: uma pausa no meio e informacao que o motor usa para
+//     pontuar. Devolve um segmento de comprimento ZERO quando nao ha fala
+//     nenhuma -- a politica para esse caso e de quem chama, nao do detector.
+//     Nao deve copiar o audio: um segmento pode ter minutos, e copia-lo para
+//     economizar latencia seria contraditorio.
 type VoiceActivityDetector interface {
 	Reset()
 	Process(f domain.Frame) (speech bool, energy float32)
+	Trim(seg domain.Segment) domain.Segment
 }
 
 // TextPostProcessor refina o texto antes da entrega.

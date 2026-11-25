@@ -183,6 +183,31 @@ func (o *Orchestrator) onRecordingFinished(ctx context.Context, r recResult) {
 		// Cancelado durante a gravacao: o audio e descartado.
 		return
 	}
+	// Recorte do silencio das pontas, ANTES do piso de duracao.
+	//
+	// A ORDEM E O PONTO. O piso ja existia e decide se vale acordar o motor;
+	// recortar depois dele deixaria passar um segmento de 2 s que e silencio
+	// de 1,9 s. Recortando antes, o piso passa a medir FALA, que e o que ele
+	// sempre quis medir.
+	//
+	// O que isso economiza: a inferencia do whisper cresce com a duracao do
+	// audio, e no push-to-talk o usuario aperta, pensa, fala, para e so entao
+	// solta -- as duas pontas costumam ter centenas de milissegundos de nada.
+	// O que for cortado aqui sai direto da latencia que ele sente (R-03).
+	if o.deps.VAD != nil && cfg.Audio.VAD.TrimSilence {
+		antes := r.segment.Duration()
+		r.segment = o.deps.VAD.Trim(r.segment)
+		if cortado := antes - r.segment.Duration(); cortado > 0 {
+			o.deps.Log.Debug("silencio recortado das pontas",
+				slog.Duration("cortado", cortado),
+				slog.Duration("restou", r.segment.Duration()))
+		}
+	}
+
+	// Piso de duracao: toque acidental no atalho, ou fala curta demais para
+	// conter uma palavra. CANCELADO, e nao falhou: o app nao errou nada, ele
+	// concluiu corretamente que nao havia o que transcrever -- e um erro
+	// vermelho a cada roçar no atalho seria ruido.
 	if d := r.segment.Duration(); d < der.MinSegment {
 		o.publishError(domain.Wrap("app.record",
 			"fala curta demais ("+d.Truncate(time.Millisecond).String()+")", domain.ErrAudioTooShort))

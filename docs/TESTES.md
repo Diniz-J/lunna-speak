@@ -29,7 +29,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
 | `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa, **a substituição em si**, quais termos foram contados, ocorrências vizinhas e o teto contra laço infinito | se a ordem inverter, `cube` come o início de `cube cuttle`. E ver abaixo o teste que importa mais |
 | `postproc/llm` | `AcceptableRewrite` | guarda-corpo contra alucinação do LLM |
-| `vad/energy` | detecção, histerese, reset | — |
+| `vad/energy` | detecção, histerese, reset, e o **recorte**: pontas cortadas, pausa do meio preservada, margem, segmento vazio, sem cópia, `StartedAt` acompanhando o corte | uma pausa no meio é informação que o whisper usa para pontuar; costurar os pedaços entregaria ao motor um áudio que ninguém falou |
 | `observability` | percentis, janela deslizante | o benchmark depende desses números |
 
 #### O dicionário: a falha de contabilidade não pode custar a correção
@@ -68,6 +68,28 @@ cache ao salvar um termo", e **ninguém invalidava**: um termo recém-cadastrado
 só passaria a valer depois do TTL, e o usuário veria a própria correção ser
 ignorada no ditado seguinte. `Service.UpsertTerm` e `DeleteTerm` agora avisam,
 e há teste para os dois.
+
+#### O recorte de silêncio, e a ordem que importa
+
+> `o silêncio das pontas não chega ao motor` · `toque acidental não chega ao motor`
+
+No push-to-talk o usuário aperta, pensa, fala, para de falar e só então solta.
+As duas pontas costumam ter centenas de milissegundos de nada, e a inferência
+do whisper cresce com a duração: o que for cortado sai direto da latência que
+ele sente (R-03).
+
+**A ordem é o ponto.** O piso de duração (`audio.minSegmentMs`) já existia em
+`onRecordingFinished` e decide se vale acordar o motor. Recortar **depois**
+dele deixaria passar um segmento de 2 s que é silêncio de 1,9 s. Recortando
+**antes**, o piso passa a medir *fala* — que é o que ele sempre quis medir.
+
+Um toque acidental é **cancelado**, não falhado: o app não errou nada, ele
+concluiu corretamente que não havia o que transcrever. Um erro vermelho a cada
+roçar no atalho seria ruído. Isso não foi escolha nova — é o que o piso de
+duração já fazia, e o recorte passou a alimentá-lo.
+
+Os dois testes foram verificados por mutação: desligar o recorte faz o motor
+ser chamado com o silêncio inteiro, e os dois reprovam.
 
 ### Testes de integração do ciclo completo, com fakes
 
