@@ -16,15 +16,15 @@ import (
 // tag inversa, e expoe a mesma funcao -- e assim que o main.go escolhe entre
 // as duas sem conhecer nenhuma das duas.
 //
-// Concorrencia: tres goroutines com ciclo de vida amarrado ao mesmo ctx —
-// o bombeamento de mensagens do Win32 (atalhos), o orquestrador e o dreno de
-// eventos. A primeira que falhar termina o programa; nenhuma delas tem permissao
-// de vazar depois do cancelamento.
+// Concorrencia: quatro goroutines com ciclo de vida amarrado ao mesmo ctx —
+// o bombeamento de mensagens do Win32 (atalhos), o orquestrador, o dreno de
+// eventos e a retencao do historico. A primeira que falhar termina o programa;
+// nenhuma delas tem permissao de vazar depois do cancelamento.
 func runApp(ctx context.Context, a *bootstrap.App) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	errs := make(chan error, 3)
+	errs := make(chan error, 4)
 
 	go func() { errs <- a.Hotkeys.Run(ctx) }()
 
@@ -35,6 +35,10 @@ func runApp(ctx context.Context, a *bootstrap.App) error {
 	}
 
 	go func() { errs <- a.Orchestrator.Run(ctx) }()
+
+	// Retencao do historico: varre na entrada e a cada seis horas. Nunca
+	// devolve erro -- uma falha de limpeza nao justifica derrubar o app.
+	go func() { errs <- a.Retention.Run(ctx) }()
 
 	// Dreno dos eventos: no modo headless eles viram log; com a UI, viram
 	// chamadas de runtime.EventsEmit do Wails (ver main_wails.go).

@@ -56,6 +56,9 @@ type App struct {
 	Hotkeys      ports.HotkeyListener
 	Engine       ports.EngineSupervisor
 	Latency      *observability.LatencyRecorder
+	// Retention aplica history.retentionDays. Roda como goroutine de longa
+	// duracao, como o orquestrador e o listener de atalhos.
+	Retention *app.Retention
 
 	// DataDir e a raiz dos dados do app (config, banco, modelos, logs).
 	// Exposto porque a camada de UI precisa dele para colocar o cache do
@@ -217,6 +220,14 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		DataDir: dataDir, DatabasePath: dbPath, CachesDeDicionario: caches,
 	})
 	a.DataDir = dataDir
+
+	// Retencao do historico. O prazo aparece na tela de configuracoes e a
+	// tela inicial o anuncia; sem alguem aplicando, as duas estariam mentindo.
+	a.Retention = app.NewRetention(app.RetentionDeps{
+		History: history,
+		Config:  func() config.Config { return store.Current() },
+		Log:     logger,
+	})
 
 	if o.StartEngine {
 		if err := engine.Start(ctx); err != nil {

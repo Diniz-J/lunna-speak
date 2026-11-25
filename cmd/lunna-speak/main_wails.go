@@ -112,7 +112,7 @@ type ponte struct {
 	cancelar context.CancelFunc
 	// popup e o pop-up do atalho. Nulo ate aoIniciar montar.
 	popup *overlay.Overlay
-	// erros recebe o resultado das goroutines do nucleo. Buffer 3 para que
+	// erros recebe o resultado das goroutines do nucleo. Buffer 4 para que
 	// nenhuma fique presa tentando reportar depois do encerramento.
 	erros chan error
 	// paradas garante que esperarNucleo funcione mesmo se aoEncerrar nao for
@@ -125,7 +125,7 @@ type ponte struct {
 func (p *ponte) aoIniciar(ctxWails context.Context) {
 	ctx, cancelar := context.WithCancel(p.ctxPai)
 	p.cancelar = cancelar
-	p.erros = make(chan error, 3)
+	p.erros = make(chan error, 4)
 
 	// O cancelamento do pai (Ctrl+C no terminal) tem de fechar a janela
 	// tambem, senao o processo ficaria vivo com a UI aberta e o nucleo morto.
@@ -149,6 +149,9 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 	}
 
 	go func() { p.erros <- p.app.Orchestrator.Run(ctx) }()
+
+	// Retencao do historico: varre na entrada e a cada seis horas.
+	go func() { p.erros <- p.app.Retention.Run(ctx) }()
 
 	// O pop-up e uma janela Win32 propria, nao uma janela do Wails (ADR-001).
 	// Sobe aqui porque precisa dos mesmos eventos e do mesmo ciclo de vida.

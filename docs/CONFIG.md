@@ -32,7 +32,7 @@ lunnactl config -defaults
 | `cancel` | string | `ctrl+alt+escape` | aborta o ciclo. Vazio desabilita |
 | `togglePromptMode` | string | `""` | alterna prose/prompt. Vazio desabilita |
 | `releasePollMs` | int | `15` | intervalo de `GetAsyncKeyState` para detectar o "soltar" (ADR-008). Faixa 5–100 |
-| `minHoldMs` | int | `250` | descarta toque acidental no atalho. Faixa 0–5000 |
+| `minHoldMs` | int | `250` | descarta toque acidental no atalho. Faixa 0–5000. **Ainda não aplicado** — ver [Ajustes que ainda não têm efeito](#ajustes-que-ainda-não-têm-efeito) |
 
 `ctrl+alt+space` foi escolhido por não colidir com atalhos comuns de IDE/terminal
 e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
@@ -129,9 +129,9 @@ diagnóstico. Ver [`RISCOS.md`, R-11](RISCOS.md#r-11--mudança-no-whisper-server
 | Chave | Tipo | Padrão | Observações |
 |---|---|---|---|
 | `enabled` | bool | `true` | — |
-| `retentionDays` | int | `90` | `0` = guardar para sempre |
+| `retentionDays` | int | `90` | `0` = guardar para sempre. Aplicado na entrada do app e a cada 6 h (`internal/app/retention.go`) |
 | `storeRawText` | bool | `true` | guarda a saída crua do whisper para medir o ganho do pós-processamento sem regravar áudio |
-| `storeAudio` | bool | `false` | **nunca deve ser ligado por padrão**: áudio é dado sensível |
+| `storeAudio` | bool | `false` | **nunca deve ser ligado por padrão**: áudio é dado sensível. Hoje o áudio nunca é gravado, ligado ou não — ver [Ajustes que ainda não têm efeito](#ajustes-que-ainda-não-têm-efeito) |
 
 ### `ui`
 
@@ -161,6 +161,34 @@ diagnóstico. Ver [`RISCOS.md`, R-11](RISCOS.md#r-11--mudança-no-whisper-server
 apenas um prefixo truncado em `debug`. Log de ditado é dado sensível.
 
 ---
+
+## Ajustes que ainda não têm efeito
+
+Esta seção existe porque um ajuste que o usuário pode mudar e que não faz nada
+é pior que um ajuste inexistente: ele promete um comportamento e entrega
+silêncio.
+
+A lista saiu de uma varredura de todos os campos do esquema contra o uso em
+produção. Ela é mantida aqui **de propósito**, em vez de os campos serem
+removidos: eles fazem parte do desenho e têm implementação prevista; o que
+faltava era a honestidade sobre o estado.
+
+| Campo | Situação |
+|---|---|
+| `hotkeys.minHoldMs` | o descarte de toque acidental hoje é feito pelo piso de duração do áudio (`audio.minSegmentMs`), que mede a **fala**; este campo mede o **tempo de tecla pressionada** e ninguém o lê |
+| `whisper.dropHallucinations` | o filtro de alucinações não existe; o texto do motor é usado como veio |
+| `whisper.noSpeechThreshold` | não é enviado ao `whisper-server` |
+| `history.storeAudio` | o áudio **nunca** é gravado em disco, ligado ou não. O efeito prático casa com o padrão (`false`), então ligá-lo não cria risco — apenas não faz nada |
+| `ui.theme` | o tema segue `prefers-color-scheme` do sistema; a escolha manual não é lida |
+| `ui.overlay.showWaveform`, `ui.overlay.showText` | o pop-up mostra os dois sempre |
+| `paths.dataDir`, `paths.databaseUrl` | os caminhos vêm de `%APPDATA%` e das flags, não destes campos |
+
+Não estão nesta lista, e foram verificados: todos os `*Ms`/`*Seconds` e
+`ui.overlay.fps`, que são consumidos através de `Config.Derive()` — procurar
+pelo nome do campo no código não os encontra, e foi assim que duas varreduras
+anteriores os acusaram de mortos por engano.
+
+`history.retentionDays` **estava** nesta lista e saiu: ver `internal/app/retention.go`.
 
 ## Variáveis de ambiente
 
