@@ -28,6 +28,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash, e o **download com retomada** contra `httptest` | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
 | `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa, **a substituição em si**, quais termos foram contados, ocorrências vizinhas e o teto contra laço infinito | se a ordem inverter, `cube` come o início de `cube cuttle`. E ver abaixo o teste que importa mais |
+| `postproc/hallucination` | descarte por `no_speech_prob`, remontagem do texto, limiar inclusivo, limiar zero desligando, documento sem segmentos | é o R-09 na forma mais visível: alimentado com silêncio, o whisper devolve os créditos de legenda do corpus de treino |
 | `postproc/llm` | `AcceptableRewrite` | guarda-corpo contra alucinação do LLM |
 | `vad/energy` | detecção, histerese, reset, e o **recorte**: pontas cortadas, pausa do meio preservada, margem, segmento vazio, sem cópia, `StartedAt` acompanhando o corte | uma pausa no meio é informação que o whisper usa para pontuar; costurar os pedaços entregaria ao motor um áudio que ninguém falou |
 | `observability` | percentis, janela deslizante | o benchmark depende desses números |
@@ -90,6 +91,39 @@ duração já fazia, e o recorte passou a alimentá-lo.
 
 Os dois testes foram verificados por mutação: desligar o recorte faz o motor
 ser chamado com o silêncio inteiro, e os dois reprovam.
+
+#### O filtro de alucinação
+
+> `descarta a frase inventada sobre silêncio` · `descarta só a parte inventada`
+
+Alimentado com silêncio, o whisper **não devolve vazio**: devolve a frase mais
+provável do corpus de treino naquela língua. Em pt-BR isso sai como
+`Legendas pela comunidade Amara.org`, `Obrigado por assistir`, `Inscreva-se no
+canal` — os créditos de legenda de vídeo que dominam os dados. O usuário roçou
+o atalho e recebeu no editor uma frase que ninguém falou.
+
+`post.dropHallucinations` vinha **ligado por padrão** e não fazia nada; o
+`no_speech_prob` já era parseado pelo cliente e guardado em
+`domain.Phrase`, só faltava alguém aplicar o limiar.
+
+Quatro decisões, todas com teste e verificadas por mutação:
+
+- **o texto é remontado, não cortado.** O `Text` vinha do campo `text` do
+  motor — a transcrição inteira numa string só. Mantê-lo depois de descartar
+  uma frase entregaria ao usuário justamente o texto julgado invenção;
+- **sem segmentos, o documento passa intacto.** Se o motor respondeu em `json`
+  simples, ou a versão do `whisper-server` não emite `no_speech_prob`, não há o
+  que julgar. Adivinhar pela aparência da frase seria a lista de frases
+  proibidas que o desenho recusou — uma corrida infinita contra o corpus;
+- **limiar zero desliga**, em vez de significar "o mais agressivo possível":
+  com zero toda frase teria `prob >= limiar` e o filtro apagaria a transcrição
+  inteira. É a mesma leitura que `retentionDays` faz do zero;
+- **descartar tudo não é erro.** Foi silêncio, e o orquestrador já responde
+  "nada foi reconhecido no áudio" para texto vazio. Devolver erro faria o
+  contrato do pós-processamento descartar o resultado e **colar a invenção**.
+
+O filtro é o **primeiro** da cadeia: não faz sentido aplicar o dicionário, nem
+gastar uma ida ao LLM local, sobre uma frase que vai ser descartada.
 
 #### A retenção do histórico
 

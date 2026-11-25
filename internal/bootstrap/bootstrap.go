@@ -18,6 +18,7 @@ import (
 	injectwin "github.com/Diniz-J/lunna-speak/internal/adapters/inject/win32"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/models"
 	dictproc "github.com/Diniz-J/lunna-speak/internal/adapters/postproc/dictionary"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/postproc/hallucination"
 	llmproc "github.com/Diniz-J/lunna-speak/internal/adapters/postproc/llm"
 	sqliterepo "github.com/Diniz-J/lunna-speak/internal/adapters/storage/sqlite"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/vad/energy"
@@ -172,6 +173,12 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	a.Hotkeys = hotkeys
 
 	post := []ports.TextPostProcessor{}
+	// O filtro de alucinacao vem PRIMEIRO na cadeia: nao faz sentido aplicar
+	// o dicionario, ou gastar uma ida ao LLM local, sobre uma frase que vai
+	// ser descartada por ser invencao do motor.
+	if cfg.Post.DropHallucinations {
+		post = append(post, hallucination.New(cfg.Post.NoSpeechThreshold))
+	}
 	// caches: quem guarda o dicionario em memoria precisa saber quando a UI
 	// salva um termo, senao a correcao so passa a valer depois do TTL.
 	var caches []app.CacheDeDicionario
