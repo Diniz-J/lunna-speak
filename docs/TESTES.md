@@ -130,6 +130,27 @@ GOOS=windows CGO_ENABLED=0 staticcheck ./...
 O binário é instalado **sem** `GOOS` e só então executado com `GOOS=windows`:
 instalar com `GOOS=windows` geraria um `.exe` que o Linux não executa.
 
+#### O ponto cego que o `GOOS=windows` **não** fecha
+
+`go vet` e `staticcheck` cruzados pegam problemas de compilação e de lint no
+código Windows, mas não executam nada. Um teste que **passa em Linux e falha
+em Windows** por diferença de comportamento em tempo de execução escapa dos
+dois, e o primeiro a reclamar é o job do Windows.
+
+O caso concreto que já aconteceu: `filepath.Clean("/modelos/x.bin")` devolve
+`/modelos/x.bin` em Linux e `\modelos\x.bin` em Windows. O supervisor está
+certo em normalizar o separador; eram as **asserções** dos testes que fixavam
+a string POSIX na mão. Dois testes verdes aqui, vermelhos lá.
+
+A regra prática: em asserção sobre caminho, compare com
+`filepath.Clean`/`filepath.Join`, nunca com uma string literal com `/`. Como
+**entrada** de teste, a string POSIX é legítima — é só do lado esperado que
+ela mente.
+
+Não existe atalho local para essa classe: `GOOS=windows go test` não executa
+(binário de Windows em Linux). O job do Windows é a única rede, e é por isso
+que ele existe mesmo sendo o mais lento.
+
 #### Exceções de lint, e quando removê-las
 
 Um pacote tem `staticcheck.conf` próprio desligando `U1000` ("unused"), com a

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -388,7 +389,10 @@ func TestWatchdogDesisteNoLimiteDeReinicios(t *testing.T) {
 }
 
 func TestSwitchModelUsaONovoCaminhoDoModelo(t *testing.T) {
-	const novo = "/modelos/ggml-large-v3-turbo.bin"
+	// filepath.Clean, e nao a string crua: o supervisor normaliza o caminho
+	// para o separador do SO, entao no Windows o argv traz \modelos\... Comparar
+	// com a string POSIX passaria em Linux e falharia no CI do Windows.
+	novo := filepath.Clean("/modelos/ggml-large-v3-turbo.bin")
 	h := newHarness(t, "ok", func(o *SupervisorOptions) {
 		o.ResolveModelPath = func(id domain.ModelID) string {
 			return "/modelos/" + string(id) + ".bin"
@@ -470,7 +474,8 @@ func TestBuildArgs(t *testing.T) {
 	got := strings.Join(s.buildArgs(8178), " ")
 
 	for _, quer := range []string{
-		"--model /modelos/ggml-small.bin",
+		// Mesma razao do teste de SwitchModel: o separador e o do SO.
+		"--model " + filepath.Clean("/modelos/ggml-small.bin"),
 		"--host 127.0.0.1",
 		"--port 8178",
 		"--language pt",
