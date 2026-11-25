@@ -216,10 +216,20 @@ jobs:
       - name: go build -tags wails (como no release)
         run: go build -tags wails -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak.exe ./cmd/lunna-speak
 
+      # Confere os TRES fatos separadamente, e nao uma frase inteira do `file`:
+      # a redacao muda entre versoes da ferramenta. Aqui saiu
+      #   "PE32+ executable (GUI) x86-64, for MS Windows"
+      # e no runner
+      #   "PE32+ executable for MS Windows 6.01 (GUI), x86-64"
+      # -- mesmos fatos, ordem e pontuacao diferentes. Fixar a frase exata ja
+      # reprovou este job uma vez, com o build perfeitamente verde.
       - name: conferir que saiu um executavel de GUI do Windows
         run: |
-          file /tmp/lunna-speak.exe
-          file /tmp/lunna-speak.exe | grep -q 'PE32+ executable (GUI) x86-64'
+          saida=$(file /tmp/lunna-speak.exe)
+          echo "$saida"
+          for fato in 'PE32+' 'GUI' 'x86-64'; do
+            echo "$saida" | grep -q "$fato" || { echo "faltou '$fato' na saida do file"; exit 1; }
+          done
 
   # A janela principal num Chromium de verdade.
   #
