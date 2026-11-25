@@ -26,29 +26,56 @@ body.overlay {
 }
 
 .overlay-card {
+  position: relative;
   display: grid;
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 62px 1fr;
   gap: 14px;
   align-items: center;
   margin: 6px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-radius: var(--r-lg);
   background: var(--surface);
   border: 1px solid var(--border-strong);
   box-shadow: var(--sombra-alta);
+  overflow: hidden;
 }
 
-/* --- a arte: a lua da marca --- */
+/* O céu, como no cartão da tela inicial: é o que amarra as duas janelas como
+   o mesmo produto quando aparecem lado a lado. Em gradientes radiais, sem
+   imagem e sem um elemento por estrela -- decoração não merece DOM, e aqui
+   também não poderia tê-lo (R-01: nada focável). */
+.overlay-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .45;
+  background-image:
+    radial-gradient(1.3px 1.3px at 16% 28%, var(--fg-subtle), transparent),
+    radial-gradient(1.5px 1.5px at 38% 72%, var(--accent), transparent),
+    radial-gradient(1.1px 1.1px at 63% 18%, var(--fg-subtle), transparent),
+    radial-gradient(1.4px 1.4px at 86% 58%, var(--fg-subtle), transparent),
+    radial-gradient(1.2px 1.2px at 74% 86%, var(--fg-subtle), transparent);
+}
+
+.overlay-arte, .overlay-corpo { position: relative; }
+
+/* --- a lua --- */
+/*
+  Solta, sem moldura. A versão anterior a punha numa caixa quadrada com fundo e
+  borda, e era a assinatura visual de outro app -- aqui a lua é a marca, e marca
+  não mora em caixa. Sem a moldura ela também cresce de graça: 52px contra 46.
+*/
 .overlay-arte {
   display: grid;
   place-items: center;
-  height: 84px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  overflow: hidden;
+  height: 96px;
 }
-.overlay-arte .marca-icone { width: 46px; height: 46px; }
+.overlay-arte .marca-icone {
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 0 16px var(--accent-soft));
+}
 
 /* A lua fica na cor da marca em todos os estados normais, e so vira vermelha
    no erro.
@@ -68,13 +95,22 @@ body.overlay {
 }
 
 /* --- corpo --- */
+/*
+  A altura do corpo é a altura ÚTIL da janela, e a conta tem de fechar: a
+  janela tem 132px (overlay.tamanhoPadrao), menos 6px de margem de cada lado
+  para a sombra e 12px de padding em cima e embaixo = 96px.
+
+  Fechar essa conta não é preciosismo. A janela tem altura FIXA, vinda do Win32:
+  o que não couber não gera barra de rolagem, simplesmente some -- e foi o que
+  aconteceu com a frase de estado quando o corpo ficou em 84px.
+*/
 .overlay-corpo {
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 6px;
-  height: 84px;
+  gap: 5px;
+  height: 96px;
 }
 
 .overlay-topo {
@@ -90,10 +126,12 @@ body.overlay {
   font-variant-numeric: tabular-nums;
 }
 
+/* 34px de onda: pílula (22) + onda (34) + texto (~21) + 2 intervalos (10)
+   = 87, dentro dos 96 úteis, com folga para o texto em duas linhas. */
 #waveform {
   display: block;
   width: 320px;
-  height: 38px;
+  height: 34px;
 }
 
 /* Fora de 'recording' nao chegam niveis e o canvas fica limpo. Escondido em

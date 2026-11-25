@@ -148,10 +148,11 @@ do frontend que conhece o objeto global do Wails. A regra existia no
 | `transcript.final recarrega o histórico quando a aba está visível` / `…não recarrega o histórico oculto` | nenhuma consulta ao banco por ditado quando ninguém está vendo |
 | `protocolo incompatível para a UI com erro` | divergência de `protocolVersion` **para** a UI em vez de desenhar telas que ela não entende (regra 3 do `frontend/README.md`) |
 | `falha no ListHistory mostra o erro em vez de tela vazia` | erro do backend vira mensagem, não tela em branco |
-| `a janela abre no Início` / `o Início mostra modelo, microfone e atalho prontos` | a tela de chegada responde "dá para ditar agora?" sem o usuário abrir nada |
-| `o Início desenha o atalho como teclas` | a combinação vem do backend como `ctrl+alt+space`; mostrar isso cru obrigaria o usuário a traduzir |
-| `sem modelo pronto o Início manda escolher um` / `…leva para Modelos` | um aviso sem saída obriga o usuário a procurar sozinho onde resolver |
-| `o cabeçalho descreve a aba aberta` | título e subtítulo acompanham a tela; a saudação só existe no Início |
+| `a janela abre no Início` / `o Início mostra o que está pronto, e com que estado` | a tela de chegada responde "dá para ditar agora?" sem o usuário abrir nada; cada item de prontidão tem um `data-nivel`, que é o que comanda a cor do trilho |
+| `o Início põe o atalho no centro, em teclas` | o atalho **é** a interface do app; vem do backend como `ctrl+alt+space`, e mostrar isso cru obrigaria o usuário a traduzir |
+| `sem modelo pronto o Início diz o que falta` / `…leva para Modelos` | um aviso sem saída obriga o usuário a procurar sozinho onde resolver |
+| `sem atalho o Início avisa e desabilita o teste` | sem combinação registrada não há o que testar, e um botão que não faz nada é pior que botão nenhum |
+| `o cabeçalho descreve a aba aberta` | título e subtítulo acompanham a tela |
 | `quadro de níveis sem cronômetro não escreve NaN` | encontrado **ao gerar as imagens**: um quadro sem `elapsedMs` escrevia `NaN s` no pop-up |
 
 Dois destes nasceram de defeitos que o redesenho expôs, e vale registrar como:

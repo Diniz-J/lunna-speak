@@ -383,50 +383,71 @@ async function main() {
     await p.close();
   });
 
-  await teste('o Início mostra modelo, microfone e atalho prontos', async () => {
+  await teste('o Início mostra o que está pronto, e com que estado', async () => {
     const p = await abrirJanela(browser, base, null, null);
-    await p.waitForSelector('#tab-home .grade-status');
-    const texto = await p.locator('#tab-home').textContent();
+    await p.waitForSelector('#tab-home .grade-prontidao');
+    const texto = await p.locator('#tab-home .grade-prontidao').textContent();
+
     conferir(texto.includes('Small'), `deveria citar o modelo ativo: ${texto}`);
-    conferir(texto.includes('Microfone do headset') || texto.includes('padrão do sistema'),
+    conferir(texto.includes('Microfone do headset') || texto.includes('Padrão do sistema'),
       `deveria citar o microfone: ${texto}`);
-    conferir(texto.includes('Pronto para ditar'), 'deveria dizer que está pronto');
+    // O motor é o whisper-server como processo filho (ADR-002). Quando ele cai
+    // o ditado para, e isso tem de aparecer aqui, não só no Diagnóstico.
+    conferir(texto.toLowerCase().includes('motor'), `deveria citar o motor: ${texto}`);
+
+    // A cor do trilho carrega o estado; `data-nivel` é o que a comanda.
+    const niveis = await p.locator('#tab-home .prontidao-item').evaluateAll(
+      (ns) => ns.map((n) => n.dataset.nivel));
+    conferirIgual(niveis.length, 4, 'quatro itens de prontidão');
+    conferir(niveis.every(Boolean), `todo item precisa de um nível: ${niveis.join(',')}`);
     await p.close();
   });
 
-  // O atalho vem do backend como "ctrl+alt+space". Mostrar isso cru obriga o
-  // usuário a traduzir; a tela desenha tecla por tecla.
-  await teste('o Início desenha o atalho como teclas', async () => {
+  // O atalho é a PEÇA CENTRAL da tela: ele é a interface do app, e a janela é
+  // onde se confere o que saiu. Vem do backend como "ctrl+alt+space"; mostrar
+  // isso cru obrigaria o usuário a traduzir.
+  await teste('o Início põe o atalho no centro, em teclas', async () => {
     const p = await abrirJanela(browser, base, null, null);
-    await p.waitForSelector('#tab-home .combo');
-    const teclas = await p.locator('#tab-home .hero-atalho .tecla').allTextContents();
+    await p.waitForSelector('#tab-home .hero .combo.grande');
+    const teclas = await p.locator('#tab-home .hero .tecla').allTextContents();
     conferirIgual(teclas.join('|'), 'Ctrl|Alt|Espaço', 'as teclas do atalho');
     await p.close();
   });
 
-  // Sem modelo pronto o app não dita, e a tela inicial é o lugar onde isso tem
-  // de aparecer — não uma aba de modelos que o usuário ainda não sabe que
-  // existe.
-  await teste('sem modelo pronto o Início manda escolher um', async () => {
+  // Sem modelo pronto o app não dita, e quem diz isso é o subtítulo do
+  // cabeçalho — que nesta tela é o ESTADO, não uma frase fixa.
+  await teste('sem modelo pronto o Início diz o que falta', async () => {
     const p = await abrirJanela(browser, base, () => {
       window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
     }, null);
     await p.waitForSelector('#tab-home .hero');
-    const texto = await p.locator('#tab-home .hero').textContent();
-    conferir(texto.includes('Falta um modelo'), `deveria avisar da falta: ${texto}`);
-    conferir(texto.includes('Escolher modelo'), 'deveria oferecer o caminho para resolver');
+    const sub = await p.locator('.subtitulo').textContent();
+    conferir(sub.includes('Falta um modelo'), `o cabeçalho deveria avisar da falta: ${sub}`);
     await p.close();
   });
 
-  // O botão leva para a aba de modelos: um aviso sem saída obriga o usuário a
-  // procurar sozinho onde resolver.
+  // Um aviso sem saída obriga o usuário a procurar sozinho onde resolver.
   await teste('o Início leva para Modelos quando falta o modelo', async () => {
     const p = await abrirJanela(browser, base, () => {
       window.__estado.modelos = window.__estado.modelos.map((m) => ({ ...m, active: false, status: 'absent' }));
     }, null);
-    await p.locator('#tab-home').getByRole('button', { name: 'Escolher modelo' }).click();
+    await p.locator('#tab-home').getByRole('button', { name: 'Baixar um modelo' }).click();
     await p.waitForSelector('#models-list');
     conferirIgual(await p.locator('#tab-models').isVisible(), true, 'deveria ter ido para Modelos');
+    await p.close();
+  });
+
+  // Sem atalho registrado o ditado não tem como começar, e o botão de testar
+  // não teria o que testar.
+  await teste('sem atalho o Início avisa e desabilita o teste', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.config.hotkeys.dictate = '';
+    }, null);
+    await p.waitForSelector('#tab-home .hero');
+    conferirIgual(await p.locator('#tab-home .hero-sem-atalho').count(), 1, 'deveria avisar da falta');
+    conferirIgual(
+      await p.locator('#tab-home').getByRole('button', { name: 'Testar atalho' }).isDisabled(),
+      true, 'testar sem atalho não faz sentido');
     await p.close();
   });
 
@@ -440,12 +461,11 @@ async function main() {
     conferir(inicio.length > 0 && modelos.length > 0, 'os dois deveriam ter texto');
     conferir(inicio !== modelos, `o subtítulo deveria mudar com a aba: ${inicio}`);
 
-    // E o título também: a saudação é um cumprimento de chegada, e repetida
-    // acima de uma lista de modelos vira ruído.
-    conferirIgual(await p.locator('#saudacao').textContent(), 'Modelos de voz', 'título da aba');
+    // E o título também. O do Início não é o nome da aba: é o produto em três
+    // palavras, que é o que a tela de chegada tem a dizer.
+    conferirIgual(await p.locator('#titulo-tela').textContent(), 'Modelos de voz', 'título da aba');
     await p.locator('.tabs button[data-tab="home"]').click();
-    conferir(/^(Bom dia|Boa tarde|Boa noite|Boa madrugada)!$/.test(await p.locator('#saudacao').textContent()),
-      'o Início deveria saudar');
+    conferirIgual(await p.locator('#titulo-tela').textContent(), 'Segure, fale, solte.', 'título do Início');
     await p.close();
   });
 

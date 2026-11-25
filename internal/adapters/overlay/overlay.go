@@ -60,10 +60,10 @@ type Options struct {
 // tamanhoPadrao e o tamanho do cartao do pop-up.
 //
 // Casa com frontend/overlay/overlay.css, e a conta e esta: 6px de margem de
-// cada lado (o espaco da sombra), 14px de padding, a arte de 84px, 14px de
-// intervalo e a onda de 320px -- 452 no total, com 440 porque a onda pode
-// encolher um pouco sem prejuizo. Na altura: 84px de arte mais o padding e a
-// margem.
+// cada lado (o espaco da sombra), 16px de padding de cada lado, a lua de 62px,
+// 14px de intervalo e a onda de 320px -- 436 no total, com folga dentro dos
+// 440. Na altura: os 62px da lua mais padding e margem, com espaco para as
+// duas linhas do texto.
 //
 // Mudar aqui sem mudar la corta a onda ou deixa borda sobrando.
 var tamanhoPadrao = Size{W: 440, H: 132}

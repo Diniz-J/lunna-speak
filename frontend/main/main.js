@@ -92,12 +92,13 @@ const abas = ['home', 'history', 'dictionary', 'models', 'settings', 'diagnostic
  * outras abas não dizia nada sobre a tela que o usuário estava vendo.
  */
 const SUBTITULO_DA_ABA = {
-  home: 'Tudo o que precisa estar certo para ditar, em um lugar só.',
-  history: 'O que você já ditou. Fica salvo só neste computador.',
-  dictionary: 'Termos que a transcrição erra, e como você quer que eles saiam.',
-  models: 'Modelos de voz. A transcrição roda local, sempre — nada sai do seu computador.',
-  settings: 'Atalho, microfone, motor de transcrição e como o texto é entregue.',
-  diagnostics: 'O estado interno do app, para colar num relato de problema.',
+  // O Início não entra aqui: o subtítulo dele é o ESTADO, montado em
+  // render.home a partir do que está pronto ou faltando.
+  history: 'Tudo o que passou pelo atalho. Nada saiu desta máquina.',
+  dictionary: 'Palavras que a transcrição erra, e a grafia que você quer no lugar.',
+  models: 'O que faz a transcrição. Baixa uma vez, roda daqui em diante sem rede.',
+  settings: 'Atalho, microfone, motor e a forma como o texto chega ao cursor.',
+  diagnostics: 'O estado interno, pronto para colar num relato de problema.',
 };
 
 /**
@@ -107,6 +108,10 @@ const SUBTITULO_DA_ABA = {
  * acima de um formulário de configurações vira ruído.
  */
 const TITULO_DA_ABA = {
+  // O Início tem um título próprio, abaixo: o produto em três palavras. Antes
+  // era uma saudação por hora do dia, que era ideia emprestada e não dizia
+  // nada sobre o app.
+  home: 'Segure, fale, solte.',
   history: 'Histórico',
   dictionary: 'Dicionário',
   models: 'Modelos de voz',
@@ -151,8 +156,8 @@ function mostrarAba(nome) {
     if (painel) painel.hidden = a !== nome;
     if (botao) botao.setAttribute('aria-selected', String(a === nome));
   }
-  const titulo = $('#saudacao');
-  if (titulo) titulo.textContent = TITULO_DA_ABA[nome] ?? saudacao();
+  const titulo = $('#titulo-tela');
+  if (titulo) titulo.textContent = TITULO_DA_ABA[nome] ?? '';
 
   const sub = $('.subtitulo');
   if (sub) sub.textContent = SUBTITULO_DA_ABA[nome] ?? '';
@@ -179,19 +184,6 @@ function ligarMarca() {
   if (alvo) alvo.prepend(marca(30));
 }
 
-/**
- * Saudação pela hora do dia.
- *
- * Enfeite, mas não gratuito: a janela abre sem nada acontecendo (o ditado é
- * pelo atalho, não por ela), e um título que reage à hora é a diferença entre
- * uma tela parada e uma que parece viva.
- */
-function saudacao(hora = new Date().getHours()) {
-  if (hora < 6) return 'Boa madrugada!';
-  if (hora < 12) return 'Bom dia!';
-  if (hora < 19) return 'Boa tarde!';
-  return 'Boa noite!';
-}
 
 // --- aba: início ---
 
@@ -219,9 +211,9 @@ function atalhoLegivel(combo) {
  * isso cru obrigaria o usuário a traduzir; aqui vira Ctrl + Alt + Espaço, com
  * cada tecla desenhada como tecla.
  */
-function comboDeTeclas(combo) {
+function comboDeTeclas(combo, classe = 'combo') {
   const partes = String(combo || '').split('+').map((x) => x.trim()).filter(Boolean);
-  if (partes.length === 0) return el('span', { class: 'combo' }, el('em', { text: 'nenhum atalho definido' }));
+  if (partes.length === 0) return el('span', { class: classe }, el('em', { text: 'nenhum atalho definido' }));
 
   const nos = [];
   partes.forEach((parte, i) => {
@@ -229,52 +221,67 @@ function comboDeTeclas(combo) {
     const chave = parte.toLowerCase();
     nos.push(el('kbd', { class: 'tecla', text: NOME_DA_TECLA[chave] ?? parte.toUpperCase() }));
   });
-  return el('span', { class: 'combo' }, nos);
+  return el('span', { class: classe }, nos);
 }
 
-/** Barras da onda em repouso. Puramente decorativa, sem significado de dado. */
-function ondaDecorativa(n = 22) {
-  const barras = [];
-  for (let i = 0; i < n; i++) barras.push(el('i', { style: `--i:${i}` }));
-  return el('div', { class: 'onda-repouso', 'aria-hidden': 'true' }, barras);
-}
 
-/** Um cartão da grade de prontidão. */
-function cartaoDeStatus(nomeIcone, titulo, detalhe, rotuloPill, classePill) {
-  return el('article', { class: 'cartao status-item' },
-    el('span', { class: 'icone-caixa' }, icone(nomeIcone)),
-    el('div', { class: 'corpo' },
-      el('strong', { text: titulo }),
-      el('span', { text: detalhe, title: detalhe }),
+/**
+ * Um item da grade de prontidão.
+ *
+ * A ANATOMIA É DELIBERADA, e diferente do cartão de status comum (caixinha de
+ * ícone à esquerda, pílula à direita). Aqui:
+ *
+ *   - um trilho colorido na borda esquerda carrega o estado. É a primeira
+ *     coisa que o olho pega ao varrer a coluna, e funciona mesmo para quem
+ *     está lendo só com a visão periférica;
+ *   - o RÓTULO é pequeno e fica em cima; o VALOR é grande e fica embaixo. O
+ *     usuário não vem aqui perguntar "o que é microfone" -- ele vem saber
+ *     QUAL microfone. A hierarquia segue a pergunta, não a gramática;
+ *   - a palavra do estado fica ao lado do rótulo, em caixa alta pequena, para
+ *     quem precisa da palavra e não só da cor.
+ */
+function itemDeProntidao(nomeIcone, rotulo, valor, situacao, nivel) {
+  return el('article', { class: 'prontidao-item', 'data-nivel': nivel },
+    el('div', { class: 'prontidao-topo' },
+      icone(nomeIcone),
+      el('span', { class: 'prontidao-rotulo', text: rotulo }),
+      el('span', { class: 'prontidao-situacao', text: situacao }),
     ),
-    el('span', { class: `pill ${classePill}`, text: rotuloPill }),
+    el('p', { class: 'prontidao-valor', text: valor, title: valor }),
   );
+}
+
+/** Campo de estrelas do cartão principal, em CSS. Não carrega informação. */
+function ceu() {
+  return el('div', { class: 'ceu', 'aria-hidden': 'true' });
 }
 
 /**
  * Tela inicial.
  *
- * Responde a uma pergunta só: "dá para ditar agora?". As quatro coisas que
- * precisam estar certas — modelo, microfone, atalho e histórico — ficam em
- * cartões com uma pílula cada, porque é mais rápido varrer quatro pílulas que
- * ler quatro frases.
+ * O ATALHO É A PEÇA CENTRAL, e isso não é escolha de layout: a interface deste
+ * app é o atalho. A janela é onde se confere o que saiu. Pôr a combinação em
+ * teclas grandes no meio da tela diz, sem texto explicativo, o que o usuário
+ * precisa fazer -- e é o oposto de escondê-la num rótulo pequeno ao lado de um
+ * desenho decorativo.
  *
- * Não há método novo no backend para isto: tudo sai de GetConfig, ListModels e
- * ListDevices, que já existiam. Uma tela de resumo que exigisse um endpoint
- * próprio seria a tela ditando a API.
+ * Não há método novo no backend para esta tela: tudo sai de GetConfig,
+ * ListModels, ListDevices e Diagnostics, que já existiam. Uma tela de resumo
+ * que exigisse um endpoint próprio seria a tela ditando a API.
  */
 render.home = async () => {
   const painel = $('#tab-home');
   trocar(painel, el('p', { class: 'vazio', text: 'carregando…' }));
 
-  let cfg, modelos, dispositivos;
+  let cfg, modelos, dispositivos, diag;
   try {
-    // Em paralelo: são três chamadas independentes, e em série o usuário
-    // esperaria a soma das três toda vez que voltasse para esta aba.
-    [cfg, modelos, dispositivos] = await Promise.all([
+    // Em paralelo: quatro chamadas independentes. Em série, o usuário esperaria
+    // a soma das quatro toda vez que voltasse para esta aba.
+    [cfg, modelos, dispositivos, diag] = await Promise.all([
       call.getConfig(),
       call.listModels().catch(() => []),
       call.listDevices().catch(() => []),
+      call.diagnostics().catch(() => null),
     ]);
   } catch (err) {
     trocar(painel, el('p', { class: 'erro', text: mensagemDeErro(err) }));
@@ -282,77 +289,88 @@ render.home = async () => {
   }
 
   const ativo = (modelos ?? []).find((m) => m.active) ?? null;
-  const idAtivo = cfg?.model?.active || '';
-  const idDispositivo = cfg?.audio?.deviceId || '';
-  const dispositivo = (dispositivos ?? []).find((d) => d.id === idDispositivo);
-
+  const dispositivo = (dispositivos ?? []).find((d) => d.id === (cfg?.audio?.deviceId || ''));
   const modeloPronto = ativo?.status === 'ready';
   const atalho = cfg?.hotkeys?.dictate || '';
+  const motorNoAr = diag?.motor?.running === true;
+  const historicoLigado = cfg?.history?.enabled !== false;
+
+  // O subtítulo do cabeçalho é o estado, e não uma frase fixa: é a resposta à
+  // única pergunta que esta tela existe para responder.
+  const sub = $('.subtitulo');
+  if (sub) {
+    sub.textContent = modeloPronto && atalho
+      ? 'Está tudo pronto. Experimente em qualquer janela — o texto aparece onde o cursor estiver.'
+      : (!atalho
+        ? 'Sem atalho registrado, o ditado não tem como começar. Defina um em Configurações.'
+        : 'Falta um modelo de voz. Baixe um em Modelos e o ditado passa a funcionar sem rede.');
+  }
 
   const hero = el('div', { class: 'cartao hero' },
-    el('div', { class: 'hero-arte' }, marca(64), ondaDecorativa()),
-    el('div', { class: 'hero-texto' },
-      el('h2', { text: modeloPronto ? 'Pronto para ditar' : 'Falta um modelo de voz' }),
-      el('p', {
-        text: modeloPronto
-          ? 'Aperte e segure o atalho em qualquer janela, fale, e solte. O texto é transcrito aqui no seu computador e colado onde está o cursor.'
-          : 'Baixe um modelo em Modelos para começar. Nada é enviado para fora do seu computador — a transcrição roda local.',
-      }),
-      el('div', { class: 'hero-atalho' },
-        el('span', { class: 'rotulo', text: 'Atalho' }),
-        comboDeTeclas(atalho),
-      ),
-      el('div', { class: 'hero-acoes' },
-        el('button', {
-          class: 'btn primario',
-          type: 'button',
-          onclick: async () => {
-            try {
-              await call.testHotkey(atalho);
-              avisar('o atalho está livre e funciona', 'ok');
-            } catch (err) {
-              avisar(mensagemDeErro(err), 'erro');
-            }
-          },
-        }, icone('teclado'), 'Testar atalho'),
-        el('button', {
-          class: 'btn',
-          type: 'button',
-          onclick: () => mostrarAba(modeloPronto ? 'settings' : 'models'),
-        }, icone(modeloPronto ? 'configuracoes' : 'baixar'),
-           modeloPronto ? 'Configurações' : 'Escolher modelo'),
-      ),
+    ceu(),
+    el('div', { class: 'hero-lua' }, marca(58)),
+    atalho
+      ? comboDeTeclas(atalho, 'combo grande')
+      : el('p', { class: 'hero-sem-atalho', text: 'nenhum atalho registrado' }),
+    el('p', { class: 'hero-instrucao', text: atalho
+      ? 'Segure em qualquer janela, fale, e solte.'
+      : 'Defina uma combinação para começar a ditar.' }),
+    el('div', { class: 'hero-acoes' },
+      el('button', {
+        class: 'btn primario',
+        type: 'button',
+        disabled: !atalho,
+        onclick: async () => {
+          try {
+            await call.testHotkey(atalho);
+            avisar('o atalho está livre e funciona', 'ok');
+          } catch (err) {
+            avisar(mensagemDeErro(err), 'erro');
+          }
+        },
+      }, icone('teclado'), 'Testar atalho'),
+      el('button', {
+        class: 'btn',
+        type: 'button',
+        onclick: () => mostrarAba(modeloPronto ? 'settings' : 'models'),
+      }, icone(modeloPronto ? 'configuracoes' : 'baixar'),
+         modeloPronto ? 'Trocar combinação' : 'Baixar um modelo'),
     ),
   );
 
-  const grade = el('div', { class: 'grade-status' },
-    cartaoDeStatus('modelos', 'Modelo de voz',
-      ativo ? `${ativo.displayName || ativo.id} · ${formatarBytes(ativo.sizeBytes)}` : (idAtivo || 'nenhum selecionado'),
+  const grade = el('div', { class: 'grade-prontidao' },
+    itemDeProntidao('modelos', 'Modelo',
+      ativo ? `${ativo.displayName || ativo.id} · ${formatarBytes(ativo.sizeBytes)}` : 'nenhum baixado',
       modeloPronto ? 'pronto' : (ROTULO_STATUS[ativo?.status] ?? 'ausente'),
-      modeloPronto ? 'ok' : 'aviso'),
+      modeloPronto ? 'ok' : 'atencao'),
 
-    cartaoDeStatus('microfone', 'Microfone',
-      dispositivo?.name || 'Microfone padrão do sistema',
-      'ativo', 'ok'),
+    itemDeProntidao('microfone', 'Microfone',
+      dispositivo?.name || 'Padrão do sistema',
+      'em uso', 'ok'),
 
-    cartaoDeStatus('teclado', 'Atalho',
-      atalho ? atalhoLegivel(atalho) : 'nenhum definido',
-      atalho ? 'registrado' : 'sem atalho',
-      atalho ? 'ok' : 'erro'),
+    // O motor é o whisper-server rodando como processo filho (ADR-002). Não é
+    // um detalhe de implementação escondido: quando ele cai, o ditado para, e
+    // o usuário precisa ver isso aqui e não numa aba de diagnóstico.
+    itemDeProntidao('motor', 'Motor',
+      motorNoAr
+        ? `whisper-server no ar${diag?.motor?.modelId ? ` · ${diag.motor.modelId}` : ''}`
+        : 'parado — sobe no primeiro ditado',
+      motorNoAr ? 'no ar' : 'em espera',
+      motorNoAr ? 'ok' : 'neutro'),
 
-    cartaoDeStatus('historico', 'Histórico',
-      cfg?.history?.enabled === false
-        ? 'desligado'
-        : (cfg?.history?.retentionDays > 0
-          ? `salvo por ${cfg.history.retentionDays} dias, só neste computador`
-          : 'salvo só neste computador'),
-      cfg?.history?.enabled === false ? 'desligado' : 'ligado',
-      cfg?.history?.enabled === false ? 'neutra' : 'ok'),
+    itemDeProntidao('historico', 'Histórico',
+      historicoLigado
+        ? (cfg?.history?.retentionDays > 0
+          ? `guardado por ${cfg.history.retentionDays} dias nesta máquina`
+          : 'guardado nesta máquina, sem prazo')
+        : 'não está sendo guardado',
+      historicoLigado ? 'ligado' : 'desligado',
+      historicoLigado ? 'ok' : 'neutro'),
   );
 
   trocar(painel,
     hero,
-    el('h2', { class: 'titulo-secao', text: 'Configuração' }),
+    el('h2', { class: 'titulo-secao', text: 'Prontidão' }),
     grade,
   );
 };

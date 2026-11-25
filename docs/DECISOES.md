@@ -454,3 +454,52 @@ automatizado. Os testes de UI cobrem comportamento, e um teste de pixel
 quebraria a cada ajuste de CSS sem apontar defeito real. O que existe no lugar
 é `scripts/screenshot-ui.mjs`, que gera as imagens das telas para revisão
 humana e para o README.
+
+### Nota: a primeira versão era decalque, e o que mudou
+
+A primeira tentativa desta identidade copiou a tela de um app de referência
+(`Arara-voice`) perto demais. Não era só semelhança de estilo — eram a mesma
+estrutura, a mesma anatomia de cartão, os mesmos títulos de seção e **frases
+inteiras**: a assinatura da barra lateral, a saudação por hora do dia, o
+subtítulo de uma linha, `Pronto para ditar`, o rótulo `ATALHO` e o cabeçalho
+`Configuração` acima de uma grade 2×2 de cartões.
+
+Vale ficar registrado porque o erro tem um nome: eu olhei a tela pronta deles
+e reproduzi, em vez de perguntar o que o **lunna-speak** é e deixar o desenho
+sair daí.
+
+O que o lunna-speak é, e que o desenho agora reflete: **a interface do app é o
+atalho**, não a janela. Você segura, fala, solta; a janela existe para conferir
+o que saiu. Daí:
+
+| Era (emprestado) | É (nosso) |
+|---|---|
+| saudação por hora do dia como título | `Segure, fale, solte.` — o produto em três palavras |
+| arte à esquerda, texto à direita, atalho num rótulo pequeno | composição centrada, **o atalho em teclas grandes no meio da tela** |
+| grade de cartões com caixa de ícone e pílula à direita | trilho de estado na borda, rótulo pequeno em cima, valor grande embaixo |
+| `Configuração`, com Modelo/Microfone/Aceleração/Histórico | `Prontidão`, com Modelo/Microfone/**Motor**/Histórico — o motor é o `whisper-server` como processo filho (ADR-002), que é arquitetura nossa |
+| mascote dentro de uma caixa quadrada, no pop-up | a lua solta, sobre um campo de estrelas em CSS |
+| tagline citando a do outro app | `nada sai desta máquina` — a promessa do produto |
+
+### Nota: por que a fase da lua não virou o indicador de estado
+
+A Lua é desenhada por `fase(f)`, que aceita qualquer fração de iluminação de 0
+a 1 — e a marca é literalmente `fase(0,30)`. Com isso na mão, era tentador usar
+a fase como indicador: nova para ocioso, crescendo durante a fala, cheia ao
+colar. Um protótipo foi montado e descartado, por três motivos que só
+apareceram ao **ver**:
+
+1. **na cheia a Lua vira um círculo liso.** A marca desaparece no exato momento
+   do sucesso, que é quando ela mais deveria aparecer;
+2. **na nova vira um disco escuro**, que lê como "desligado", não como "pronto";
+3. **as estrelas teriam de sair** — nas fases baixas elas cairiam sobre o lado
+   escuro. E são as estrelas que fazem aquilo ser uma lua, e não uma fatia.
+
+Além disso, trocaria uma palavra que se lê (`ouvindo`) por um símbolo que o
+usuário precisa aprender, e que um leitor de tela não anuncia. O estado
+continua na pílula, que diz a cor **e** a palavra.
+
+A função fica: ela é como a marca é desenhada, o que mantém marca e qualquer
+indicador futuro como o mesmo objeto em vez de dois desenhos que divergem no
+primeiro ajuste. Se um dia houver ícone de bandeja — um símbolo sozinho, sem
+espaço para palavra — é lá que a fase tem lugar.
