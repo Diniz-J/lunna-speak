@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -29,7 +30,9 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/Diniz-J/lunna-speak/frontend"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/overlay"
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
+	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/uibridge"
 )
 
@@ -107,6 +110,8 @@ type ponte struct {
 	ctxPai context.Context
 
 	cancelar context.CancelFunc
+	// popup e o pop-up do atalho. Nulo ate aoIniciar montar.
+	popup *overlay.Overlay
 	// erros recebe o resultado das goroutines do nucleo. Buffer 3 para que
 	// nenhuma fique presa tentando reportar depois do encerramento.
 	erros chan error
@@ -144,6 +149,32 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 	}
 
 	go func() { p.erros <- p.app.Orchestrator.Run(ctx) }()
+
+	// O pop-up e uma janela Win32 propria, nao uma janela do Wails (ADR-001).
+	// Sobe aqui porque precisa dos mesmos eventos e do mesmo ciclo de vida.
+	//
+	// Falhar NAO derruba o app: sem WebView2 Runtime o usuario perde o
+	// pop-up, mas o ditado continua funcionando -- o atalho, a transcricao e
+	// a colagem nao dependem dele. Derrubar tudo por causa da janela
+	// decorativa seria desproporcional.
+	cfg := p.app.Store.Current()
+	p.popup = overlay.New(overlay.Options{
+		Assets:    frontend.Assets,
+		Position:  cfg.UI.Overlay.Position,
+		Opacity:   cfg.UI.Overlay.Opacity,
+		HideDelay: time.Duration(cfg.UI.Overlay.HideDelayMillis) * time.Millisecond,
+		DataPath:  filepath.Join(p.app.DataDir, "webview2"),
+		OnError: func(err error) {
+			p.app.Logger.Warn("pop-up do ditado", slog.Any("erro", err))
+		},
+	})
+	go func() {
+		if err := p.popup.Run(ctx); err != nil {
+			p.app.Logger.Warn("o pop-up do ditado nao subiu; o ditado continua funcionando",
+				slog.String("motivo", domain.Hint(err)), slog.Any("erro", err))
+		}
+	}()
+
 	go func() { p.erros <- p.encaminharEventos(ctx, ctxWails) }()
 
 	p.app.Logger.Info("lunna-speak em execucao (janela)",
@@ -203,6 +234,13 @@ func (p *ponte) encaminharEventos(ctx, ctxWails context.Context) error {
 		case <-p.app.Bus.Notify():
 			for _, ev := range p.app.Bus.Drain() {
 				wailsruntime.EventsEmit(ctxWails, ev.Type, ev.Payload)
+				// O pop-up e a outra consumidora dos MESMOS eventos. Ele
+				// decide sozinho quando aparecer e sumir, a partir de
+				// state.changed -- espalhar essa regra por aqui so criaria um
+				// segundo lugar para ela sair de sincronia.
+				if p.popup != nil {
+					p.popup.Post(ev.Type, ev.Payload)
+				}
 			}
 		}
 	}

@@ -20,6 +20,6 @@ import "embed"
 // frontend/ (README, notas) nao acabem dentro do binario.
 //
 //go:embed main/index.html main/main.css main/main.js
-//go:embed overlay/index.html overlay/overlay.css overlay/overlay.js
+//go:embed overlay/index.html overlay/overlay.css overlay/overlay.js overlay/webview2-shim.js
 //go:embed shared/base.css shared/bridge.js
 var Assets embed.FS
