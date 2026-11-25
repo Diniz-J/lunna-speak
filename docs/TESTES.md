@@ -190,6 +190,22 @@ Quatro decisões, todas com teste e verificadas por mutação:
 O filtro é o **primeiro** da cadeia: não faz sentido aplicar o dicionário, nem
 gastar uma ida ao LLM local, sobre uma frase que vai ser descartada.
 
+> **O motor tem um limiar próprio, e ele não cobre este caso.** Verificado no
+> código da v1.9.2: o `whisper.cpp` descarta um segmento internamente só quando
+> `no_speech_prob > no_speech_thold` **e** `avg_logprobs < logprob_thold` — as
+> duas condições, não uma (`src/whisper.cpp`, `is_no_speech`).
+>
+> A alucinação clássica falha a segunda. O modelo está **confiante** na frase
+> que inventou — são os créditos de legenda mais prováveis do corpus —, então
+> `avg_logprobs` fica alto, `is_no_speech` dá falso, e o segmento **sai na
+> resposta** com `no_speech_prob` alto.
+>
+> É exatamente o caso que o nosso filtro pega, usando `no_speech_prob`
+> sozinho. Então o filtro não é uma segunda linha do que o motor já faz: é a
+> única linha que trata o caso comum. Subir o `--no-speech-thold` do servidor
+> (a flag existe) não resolveria, porque a condição que falha é a outra — e
+> exigiria reiniciar o processo para mudar.
+
 #### A retenção do histórico
 
 > `retenção apaga só o que passou do prazo` · `histórico desligado não apaga o que já existe`

@@ -205,6 +205,12 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
   próprio binário aparece no diagnóstico em vez de "falhou".
 - `parseResponse` isolado e testado contra JSON fixo — uma mudança de contrato
   no `/inference` quebra um teste, não a transcrição do usuário.
+- **Conferido contra a v1.9.2** (a versão fixada, ver ADR-011): as sete flags
+  que o supervisor monta — `--model`, `--host`, `--port`, `--threads`,
+  `--beam-size`, `--language`, `--no-gpu` — todas existem no
+  `examples/server/server.cpp` dessa release, e o `verbose_json` emite
+  `no_speech_prob`. Isso vale para a versão fixada, e é o motivo de ela ser
+  fixada: a conferência tem um alvo.
 - Uma recusa `4xx` do `/inference` (o sintoma típico de um **campo do
   formulário** renomeado) carrega a mensagem do próprio binário para o `Hint`
   do erro, com teste que falha se essa pista for perdida. Sem isso, o usuário
