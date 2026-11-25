@@ -96,83 +96,58 @@ export function icone(nome, classe = 'icone') {
 }
 
 /**
- * Desenha a Lua com uma fração de iluminação qualquer, de 0 (nova) a 1 (cheia).
+ * A marca: um crescente com brilho.
  *
- * POR QUE UMA FUNÇÃO DE FASE, e não alguns desenhos prontos: a fase é o
- * vocabulário visual deste app. A marca é uma fase (0,30), e durante a fala a
- * Lua pode crescer com a voz — valores contínuos que nenhum conjunto de
- * arquivos prontos cobriria.
+ * O crescente é feito por RECORTE -- um círculo cheio menos um círculo
+ * deslocado -- e não por um `path` desenhado à mão, para a curva interna ficar
+ * exatamente concêntrica. A máscara recebe um id único por chamada porque a
+ * mesma página desenha a marca em mais de um tamanho (barra lateral, cartão
+ * principal, pop-up), e dois ids iguais fariam uma apagar a outra.
  *
- * A GEOMETRIA. O contorno iluminado são dois arcos: o limbo (meia circunferência
- * à direita, raio R) e o terminador — a linha que separa luz de sombra, que de
- * frente é uma semi-elipse de raio horizontal `R·|1−2f|`.
+ * POR QUE RECORTE E NÃO FASE DE VERDADE. Uma fase lunar real tem o terminador
+ * elíptico, e um protótipo chegou a desenhar a marca assim. A forma que sai é
+ * outra: mais fina e com a curva interna assimétrica. Esta é mais encorpada e
+ * lê melhor em 16px, que é o tamanho em que ela mais aparece. A decisão foi
+ * tomada olhando as duas, e está registrada em docs/DECISOES.md, ADR-010.
  *
- *   f = 0,5  →  rx = 0     → terminador reto: quarto, metade acesa
- *   f = 1    →  rx = R     → terminador fecha pela esquerda: cheia
- *   f = 0    →  rx = R     → terminador volta pela direita: nova, nada aceso
- *
- * O sentido do segundo arco (`sweep`) é o que decide se ele fecha pela esquerda
- * ou pela direita, e por isso vira em f = 0,5. É o detalhe que faz a função
- * valer para o intervalo inteiro, e não só para os casos bonitos.
+ * As estrelas são o que impede a marca de ser lida como uma "fatia" ou um
+ * indicador de progresso.
  */
-export function fase(iluminacao = 0.3, tamanho = 32, classe = 'marca-icone', comDisco = true) {
-  const f = Math.min(1, Math.max(0, iluminacao));
-  const R = 11;
-  const rx = (R * Math.abs(1 - 2 * f)).toFixed(3);
-  // Abaixo de meia-lua o terminador fecha pela direita; acima, pela esquerda.
-  const sweep = f < 0.5 ? 0 : 1;
-
+let marcas = 0;
+export function marca(tamanho = 32) {
+  const id = `luaMask${++marcas}`;
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('class', classe);
+  svg.setAttribute('class', 'marca-icone');
   svg.setAttribute('width', String(tamanho));
   svg.setAttribute('height', String(tamanho));
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
 
-  // O disco inteiro, apagado, para o lado escuro ficar visível.
-  //
-  // Serve a um INDICADOR, onde a fração acesa é o dado e o disco é a régua
-  // contra a qual se lê: sem ele, "nada aceso" seria um buraco no lugar do
-  // indicador. Atrapalha uma MARCA, onde o crescente é a forma e um disco
-  // cinza em volta só a transforma numa bola com um gomo claro.
-  if (comDisco) {
-    const disco = document.createElementNS(NS, 'circle');
-    disco.setAttribute('cx', '16');
-    disco.setAttribute('cy', '16');
-    disco.setAttribute('r', String(R));
-    disco.setAttribute('fill', 'currentColor');
-    disco.setAttribute('opacity', '.17');
-    svg.append(disco);
-  }
+  const defs = document.createElementNS(NS, 'defs');
+  const mask = document.createElementNS(NS, 'mask');
+  mask.setAttribute('id', id);
+  const cheio = document.createElementNS(NS, 'circle');
+  cheio.setAttribute('cx', '16'); cheio.setAttribute('cy', '16');
+  cheio.setAttribute('r', '11'); cheio.setAttribute('fill', '#fff');
+  const recorte = document.createElementNS(NS, 'circle');
+  recorte.setAttribute('cx', '21.5'); recorte.setAttribute('cy', '12.5');
+  recorte.setAttribute('r', '10'); recorte.setAttribute('fill', '#000');
+  mask.append(cheio, recorte);
+  defs.append(mask);
 
-  const aceso = document.createElementNS(NS, 'path');
-  aceso.setAttribute('d',
-    `M 16,${16 - R} A ${R},${R} 0 0,1 16,${16 + R} A ${rx},${R} 0 0,${sweep} 16,${16 - R} Z`);
-  aceso.setAttribute('fill', 'currentColor');
+  const lua = document.createElementNS(NS, 'circle');
+  lua.setAttribute('cx', '16'); lua.setAttribute('cy', '16'); lua.setAttribute('r', '11');
+  lua.setAttribute('fill', 'currentColor');
+  lua.setAttribute('mask', `url(#${id})`);
 
-  svg.append(aceso);
-  return svg;
-}
+  // Duas estrelas pequenas. Sao o que impede a marca de ser lida como uma
+  // "fatia" ou um indicador de progresso.
+  const brilho = document.createElementNS(NS, 'path');
+  brilho.setAttribute('d', 'M25 20.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM22.5 26.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z');
+  brilho.setAttribute('fill', 'currentColor');
+  brilho.setAttribute('opacity', '.75');
 
-/**
- * A marca: a Lua a 30% com duas estrelas.
- *
- * Construída pela MESMA função de fase acima, e não por um desenho separado:
- * assim a marca e qualquer indicador de fase são literalmente o mesmo objeto
- * em momentos diferentes, e um ajuste no traçado não deixa os dois diferentes.
- *
- * As estrelas são o que impede a marca de ser lida como uma "fatia" ou um
- * indicador de progresso.
- */
-export function marca(tamanho = 32) {
-  const svg = fase(0.3, tamanho, 'marca-icone', false);
-
-  const estrelas = document.createElementNS(NS, 'path');
-  estrelas.setAttribute('d',
-    'M25 20.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8zM22.5 26.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z');
-  estrelas.setAttribute('fill', 'currentColor');
-  estrelas.setAttribute('opacity', '.75');
-  svg.append(estrelas);
+  svg.append(defs, lua, brilho);
   return svg;
 }

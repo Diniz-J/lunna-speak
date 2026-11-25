@@ -481,13 +481,16 @@ o que saiu. Daí:
 | mascote dentro de uma caixa quadrada, no pop-up | a lua solta, sobre um campo de estrelas em CSS |
 | tagline citando a do outro app | `nada sai desta máquina` — a promessa do produto |
 
-### Nota: por que a fase da lua não virou o indicador de estado
+### Nota: a fase da lua foi prototipada e descartada
 
-A Lua é desenhada por `fase(f)`, que aceita qualquer fração de iluminação de 0
-a 1 — e a marca é literalmente `fase(0,30)`. Com isso na mão, era tentador usar
-a fase como indicador: nova para ocioso, crescendo durante a fala, cheia ao
-colar. Um protótipo foi montado e descartado, por três motivos que só
-apareceram ao **ver**:
+A Lua chegou a ser desenhada por uma função `fase(f)`, que aceitava qualquer
+fração de iluminação de 0 a 1: dois arcos, o limbo e o terminador — este uma
+semi-elipse de raio horizontal `R·|1−2f|`, com o sentido do arco invertendo em
+`f = 0,5`. A ideia era usá-la como indicador: nova para ocioso, crescendo
+durante a fala, cheia ao colar.
+
+Um protótipo foi montado, renderizado lado a lado com a pílula atual, e
+descartado. Três motivos, todos só visíveis ao **ver**:
 
 1. **na cheia a Lua vira um círculo liso.** A marca desaparece no exato momento
    do sucesso, que é quando ela mais deveria aparecer;
@@ -496,10 +499,15 @@ apareceram ao **ver**:
    escuro. E são as estrelas que fazem aquilo ser uma lua, e não uma fatia.
 
 Além disso, trocaria uma palavra que se lê (`ouvindo`) por um símbolo que o
-usuário precisa aprender, e que um leitor de tela não anuncia. O estado
-continua na pílula, que diz a cor **e** a palavra.
+usuário precisa aprender e que um leitor de tela não anuncia. O estado continua
+na pílula, que diz a cor **e** a palavra.
 
-A função fica: ela é como a marca é desenhada, o que mantém marca e qualquer
-indicador futuro como o mesmo objeto em vez de dois desenhos que divergem no
-primeiro ajuste. Se um dia houver ícone de bandeja — um símbolo sozinho, sem
-espaço para palavra — é lá que a fase tem lugar.
+A marca voltou a ser o crescente por recorte — um círculo menos um círculo
+deslocado. A forma é diferente da fase real: mais encorpada, e lê melhor em
+16px, que é o tamanho em que a marca mais aparece.
+
+**A função foi removida junto.** Ela só existia para servir ao indicador, e
+manter código que nada usa "para o caso de um dia" é como se acumula peso morto
+num repositório — ainda mais num que se propõe a documentar decisões. A
+geometria fica registrada aqui, e o protótipo fica no histórico do Git, que é
+onde protótipo descartado mora.
