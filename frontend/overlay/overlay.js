@@ -111,6 +111,11 @@ on(Events.StateChanged, ({ to }) => {
   // suavização leva o movimento de volta ao repouso, em vez de congelar a
   // escala no último valor recebido.
   if (to !== 'recording') alvoVoz = 0;
+
+  // Entrar em 'recording' é o instante em que a janela Win32 aparece: é a
+  // ENTRADA do pop-up, e o cartão chega com a animação elástica em vez de
+  // surgir pronto do nada por cima do trabalho do usuário.
+  if (to === 'recording') animar(cartao, 'entrando', 'pop');
   // Fora de 'recording' não chegam mais níveis: zera o buffer e limpa a onda e
   // o cronômetro, senão o último quadro fica congelado desenhado.
   if (to !== 'recording') {
@@ -146,19 +151,36 @@ on(Events.TranscriptFinal, ({ text }) => {
  * sempre. Foi o teste que apontou.
  */
 function pop() {
-  if (!cartao || menosMovimento?.matches) return;
-  cartao.classList.remove('pop');
-  // Forçar o reflow reinicia a animação quando dois ditados chegam seguidos;
+  animar(cartao, 'pop', 'anel');
+}
+
+/**
+ * Liga uma animação de uso único por classe, e a desliga quando termina.
+ *
+ * `ateTerminar` é o NOME DA ANIMAÇÃO que decide a hora de soltar a classe.
+ * Importa quando há mais de uma animação sob a mesma classe -- no `pop` há
+ * duas, a da lua e a do anel -- porque a classe só pode sair depois da mais
+ * longa, senão a outra é cortada no meio.
+ *
+ * A primeira versão disto usava `{ once: true }` junto com o filtro por nome,
+ * o que é contraditório: a animação mais curta termina antes, consome o
+ * ouvinte, o filtro rejeita, e a classe fica grudada para sempre -- o segundo
+ * ditado não animaria. Foi um teste que apontou.
+ */
+function animar(alvo, classe, ateTerminar) {
+  if (!alvo || menosMovimento?.matches) return;
+  alvo.classList.remove(classe);
+  // Forçar o reflow reinicia a animação quando dois ciclos chegam seguidos;
   // sem isso o navegador vê a mesma classe e não reanima.
-  void cartao.offsetWidth;
-  cartao.classList.add('pop');
+  void alvo.offsetWidth;
+  alvo.classList.add(classe);
 
   const aoTerminar = (ev) => {
-    if (ev.animationName !== 'anel') return;
-    cartao.classList.remove('pop');
-    cartao.removeEventListener('animationend', aoTerminar);
+    if (ev.animationName !== ateTerminar) return;
+    alvo.classList.remove(classe);
+    alvo.removeEventListener('animationend', aoTerminar);
   };
-  cartao.addEventListener('animationend', aoTerminar);
+  alvo.addEventListener('animationend', aoTerminar);
 }
 
 on(Events.SessionError, ({ message }) => {

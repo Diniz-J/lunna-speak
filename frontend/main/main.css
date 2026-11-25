@@ -214,7 +214,23 @@ main { flex: 1; overflow-y: auto; padding: 8px 28px 24px; }
 
 .hero > *:not(.ceu) { position: relative; }
 
-.hero-lua { line-height: 0; }
+/*
+  A lua do Início LEVITA.
+
+  É o estado ocioso desta tela: o ditado acontece pelo atalho, então quase todo
+  o tempo que esta janela passa aberta é tempo parado. A levitação é o que
+  separa "parado" de "congelado".
+
+  A fase difere da do pop-up (-1,3s lá) para que as duas luas nunca subam e
+  desçam juntas -- dois objetos em uníssono leem como um bloco deslizando, não
+  como dois objetos.
+*/
+.hero-lua {
+  line-height: 0;
+  --atraso-flutuar: 0s;
+  animation: flutuar 4s ease-in-out infinite;
+  animation-delay: var(--atraso-flutuar);
+}
 .hero-lua .marca-icone { width: 58px; height: 58px; filter: drop-shadow(0 0 22px var(--accent-soft)); }
 
 /* Enquanto o ciclo corre, a lua respira. Movimento e não cor: a cor do acento
@@ -235,14 +251,15 @@ body[data-state="transcribing"] .hero-lua .marca-icone {
   50%      { opacity: .66; transform: scale(.94); }
 }
 
-/* O "pop" do fim: a transcrição chegou. O mesmo gesto do pop-up. */
-.hero-lua.pop .marca-icone { animation: pop 420ms cubic-bezier(.22, 1.2, .36, 1); }
+/* O "pop" do fim: a transcrição chegou.
 
-@keyframes pop {
-  0%   { transform: scale(1); }
-  38%  { transform: scale(1.22); }
-  68%  { transform: scale(.96); }
-  100% { transform: scale(1); }
+   Usa a animação do sistema (shared/base.css), a mesma do pop-up: dois gestos
+   diferentes para o mesmo evento seriam pior que nenhum. Fica na lua de
+   dentro, e não no contêiner, porque é ele que está levitando -- as duas
+   regras na mesma propriedade fariam uma anular a outra. */
+.hero-lua.pop .marca-icone {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  transform-origin: center;
 }
 
 /* As teclas grandes: a peça central da tela. */

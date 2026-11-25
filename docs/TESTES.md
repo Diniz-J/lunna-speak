@@ -193,6 +193,33 @@ animações sob a mesma classe (a da lua, 420 ms, e a do anel, 520 ms); a
 primeira a terminar consumia o ouvinte, o filtro rejeitava, e a classe ficava
 grudada para sempre — o segundo ditado não animaria.
 
+### Microinterações
+
+Duas animações do sistema, definidas uma vez em `shared/base.css` e usadas
+pelas duas janelas — `pop` (entrada e interação, 250 ms com overshoot) e
+`flutuar` (levitação contínua, 4 s). Definir cada uma no CSS da sua janela
+faria as duas saírem de sincronia no primeiro ajuste de duração.
+
+| Teste | O que prova |
+|---|---|
+| `o cartão entra com a animação elástica ao gravar` | o pop-up **chega** em vez de surgir pronto por cima do trabalho; a classe sai sozinha, senão a gravação seguinte não animaria |
+| `a lua levita quando não está gravando` | ciclo, curva e repetição conferidos no estilo computado, não no arquivo |
+| `a levitação para durante a gravação` | ali quem move a lua é a voz; somar levitação, onda e pílula pulsando seria movimento demais num cartão de 440 px |
+| `as duas luas levitam fora de fase` | dois objetos em uníssono leem como um bloco deslizando |
+| `a lua do Início também dá o pop ao terminar` | o mesmo gesto para o mesmo evento nas duas janelas |
+
+Dois detalhes que custaram uma rodada de CI local, e que valem como aviso para
+quem for testar animação:
+
+- **`getBoundingClientRect` vem já escalado** pela animação em curso, enquanto
+  `transform-origin` é medido no espaço **não** transformado. Comparar os dois
+  reprovava um cartão perfeitamente centrado, só porque a medição caiu no
+  quadro em que ele estava a 1,12. O certo é `offsetWidth`/`offsetHeight`;
+- **afirmar pixels é afirmar o viewport.** A primeira versão do teste cravou o
+  centro em `220px`, supondo a largura real do pop-up; o arcabouço abre a
+  página em 1280. A afirmação certa é o invariante — a origem é metade do
+  tamanho do próprio elemento — e não o número que ele tem hoje.
+
 ### Aparência: revisão humana, não teste de pixel
 
 Não há comparação de screenshot, e é uma decisão ([ADR-010](DECISOES.md)): um

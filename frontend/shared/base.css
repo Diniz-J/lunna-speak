@@ -211,6 +211,61 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 }
 
 /* ------------------------------------------------------------------------
+   Microinterações.
+
+   As duas animações abaixo são do SISTEMA, não de uma tela: as duas janelas as
+   usam, e por isso moram aqui junto dos tokens. Definir cada uma no CSS da sua
+   janela faria o pop-up e a janela principal saírem de sincronia no primeiro
+   ajuste de duração.
+   ------------------------------------------------------------------------ */
+
+/*
+  POP — entrada e interação.
+
+  Escala elástica com overshoot: entra pequeno e transparente, passa do alvo e
+  assenta. Os 112% aos 70% do tempo somados à curva (que já tem overshoot no
+  terceiro ponto, 1.56) são o que dá o "estalo" -- uma curva sem overshoot
+  sobre os mesmos quadros daria um zoom, não um pop.
+
+  250ms é curto de propósito: é um aviso, não uma transição de tela. Acima de
+  ~300ms o olho lê como "a interface está lenta" em vez de "aconteceu algo".
+*/
+@keyframes pop {
+  0%   { transform: scale(.85); opacity: 0; }
+  70%  { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.pop-entrada {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  /* transform-origin no centro: a marca é circular e cresce no lugar. Onde a
+     origem precisar ser outra, quem usa sobrescreve -- ver .overlay-card. */
+  transform-origin: center;
+}
+
+/*
+  FLUTUAR — estado ocioso.
+
+  Levitação contínua no eixo Y, 8px, 4s, ease-in-out. A curva importa mais que
+  os números: `linear` faria o elemento bater no topo e inverter de repente, e
+  é exatamente nas inversões que o olho percebe que aquilo é uma animação em
+  loop em vez de algo vivo.
+
+  O ATRASO É PARAMETRIZADO (--atraso-flutuar) porque dois elementos flutuando
+  em uníssono leem como um bloco deslizando, não como dois objetos. Cada lugar
+  que usa isto escolhe uma fase diferente.
+*/
+@keyframes flutuar {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8px); }
+}
+
+.flutua {
+  animation: flutuar 4s ease-in-out infinite;
+  animation-delay: var(--atraso-flutuar, 0s);
+}
+
+/* ------------------------------------------------------------------------
    A marca.
    Um crescente com um brilho: lunna. Desenhada em SVG inline (ver
    shared/icons.js) para nao depender de arquivo nem de fonte de icone, o que

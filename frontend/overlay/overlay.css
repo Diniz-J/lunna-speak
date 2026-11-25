@@ -94,16 +94,13 @@ body.overlay {
 
 /* O "pop" do fim: a transcrição chegou.
    
-   Um só gesto, curto, com um anel que sai da lua. É o aviso de que terminou
-   para quem não está olhando a janela -- e termina em scale(1) para não deixar
-   a lua num tamanho diferente do que começou. */
-.overlay-card.pop .marca-icone { animation: pop 420ms cubic-bezier(.22, 1.2, .36, 1); }
-
-@keyframes pop {
-  0%   { transform: scale(1); }
-  38%  { transform: scale(1.26); }
-  68%  { transform: scale(.95); }
-  100% { transform: scale(1); }
+   Usa a animação do sistema (shared/base.css), para ser o MESMO gesto que a
+   lua da janela principal faz no mesmo evento. O anel sai junto, e é o que
+   avisa quem não está olhando o pop-up -- que é o caso normal, já que o
+   ditado acontece com o usuário trabalhando em outra janela. */
+.overlay-card.pop .marca-icone {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  transform-origin: center;
 }
 
 /* O anel. Em ::after da arte para não precisar de mais um elemento -- no
@@ -119,11 +116,58 @@ body.overlay {
   opacity: 0;
   pointer-events: none;
 }
-.overlay-card.pop .overlay-arte::after { animation: anel 520ms ease-out; }
+/* O anel dura um pouco mais que o pop, de propósito: ele sai de dentro da lua
+   e continua depois que ela já assentou, que é o que faz o gesto parecer uma
+   onda saindo dali e não dois efeitos simultâneos. */
+.overlay-card.pop .overlay-arte::after { animation: anel 420ms ease-out; }
 
 @keyframes anel {
   0%   { opacity: .55; transform: scale(1); }
   100% { opacity: 0;   transform: scale(2.1); }
+}
+
+/*
+  A ENTRADA DO CARTÃO.
+
+  O pop-up aparece por cima do trabalho do usuário, e surgir pronto, do nada,
+  é o que faz uma janela flutuante parecer um susto. Com a entrada elástica ele
+  "chega".
+
+  Isto é disparado por JS (overlay.js, ao entrar em recording) e não por uma
+  animação de montagem do CSS: a janela Win32 é MOSTRADA e OCULTADA, o
+  documento nunca é remontado, então não há evento de montagem para o CSS
+  pegar.
+
+  transform-origin no centro, e não na borda de onde a janela nasce: a posição
+  do pop-up é configurável (ui.overlay.position -- canto, centro, perto do
+  cursor), então qualquer origem fixa estaria errada em três das quatro
+  posições.
+*/
+.overlay-card.entrando {
+  animation: pop 250ms cubic-bezier(.34, 1.56, .64, 1) both;
+  transform-origin: center;
+}
+
+/*
+  A LEVITAÇÃO, no estado ocioso.
+
+  Fica no CONTÊINER e não na lua: a lua já usa `transform` para a escala da
+  voz, e duas regras disputando a mesma propriedade fariam uma anular a outra.
+  No contêiner o translateY compõe com a escala de dentro sem conflito.
+
+  Pausa durante a gravação -- ali quem move a lua é a VOZ, e somar levitação a
+  isso, com a onda e a pílula pulsando ao lado, seria movimento demais num
+  cartão de 440px. Remover a animação (em vez de pausá-la) devolve a lua ao
+  lugar de imediato, e isso acontece junto com a entrada do cartão, que mascara
+  o salto.
+
+  O atraso difere do da janela principal para as duas não levitarem em
+  uníssono quando estão visíveis ao mesmo tempo.
+*/
+.overlay-card:not([data-state="recording"]) .overlay-arte {
+  --atraso-flutuar: -1.3s;
+  animation: flutuar 4s ease-in-out infinite;
+  animation-delay: var(--atraso-flutuar);
 }
 
 /* A lua fica na cor da marca em todos os estados normais, e so vira vermelha

@@ -671,6 +671,97 @@ async function main() {
     await ctx.close();
   });
 
+  // --- microinterações ---
+
+  // O pop-up aparece por cima do trabalho do usuário. Surgir pronto, do nada,
+  // é o que faz uma janela flutuante parecer um susto.
+  await teste('o cartão entra com a animação elástica ao gravar', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForSelector('.overlay-card.entrando', { timeout: 1500 });
+
+    const d = await p.evaluate(() => {
+      const no = document.querySelector('.overlay-card');
+      const e = getComputedStyle(no);
+      const [ox, oy] = e.transformOrigin.split(' ').map(parseFloat);
+      // offsetWidth e nao getBoundingClientRect: o rect vem JA ESCALADO pela
+      // animacao em curso, e transform-origin e medido no espaco nao
+      // transformado. Comparar os dois dava falha num cartao perfeitamente
+      // centrado, so porque a medicao caiu no quadro em que ele estava a 1,12.
+      return { dur: e.animationDuration, curva: e.animationTimingFunction,
+               centrada: Math.abs(ox - no.offsetWidth / 2) < 1
+                      && Math.abs(oy - no.offsetHeight / 2) < 1 };
+    });
+    conferirIgual(d.dur, '0.25s', 'duração da entrada');
+    conferir(d.curva.includes('1.56'), `a curva precisa do overshoot: ${d.curva}`);
+    // A origem é o CENTRO, medido contra o tamanho do próprio cartão -- e não
+    // contra um pixel fixo, que mudaria com a largura da janela. A posição do
+    // pop-up é configurável (ui.overlay.position), então qualquer origem presa
+    // a uma borda estaria errada em três das quatro posições.
+    conferir(d.centrada, 'a origem deveria ser o centro do cartão');
+
+    // E a classe sai sozinha: grudada, a próxima gravação não animaria.
+    await p.waitForSelector('.overlay-card.entrando', { state: 'detached', timeout: 2000 });
+    await p.close();
+  });
+
+  // Levitação no estado ocioso: é o que separa "parado" de "congelado".
+  await teste('a lua levita quando não está gravando', async () => {
+    const p = await abrirPopup(browser, base);
+    const e = await p.evaluate(() => {
+      const c = getComputedStyle(document.getElementById('overlay-arte'));
+      return { nome: c.animationName, dur: c.animationDuration, curva: c.animationTimingFunction,
+               loop: c.animationIterationCount };
+    });
+    conferirIgual(e.nome, 'flutuar', 'animação de levitação');
+    conferirIgual(e.dur, '4s', 'ciclo de 4s');
+    conferirIgual(e.curva, 'ease-in-out', 'ease-in-out suaviza as inversões no topo e na base');
+    conferirIgual(e.loop, 'infinite', 'contínua');
+    await p.close();
+  });
+
+  // Durante a gravação quem move a lua é a VOZ. Somar levitação a isso, com a
+  // onda e a pílula pulsando ao lado, seria movimento demais num cartão de
+  // 440px.
+  await teste('a levitação para durante a gravação', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'none',
+      null, { timeout: 1500 });
+    await p.close();
+  });
+
+  // Dois objetos em uníssono leem como um bloco deslizando, não como dois
+  // objetos. As fases das duas janelas têm de diferir.
+  await teste('as duas luas levitam fora de fase', async () => {
+    const pop = await abrirPopup(browser, base);
+    const atrasoPopup = await pop.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationDelay);
+    await pop.close();
+
+    const jan = await abrirJanela(browser, base, null, null);
+    await jan.waitForSelector('.hero-lua');
+    const atrasoJanela = await jan.evaluate(() =>
+      getComputedStyle(document.querySelector('.hero-lua')).animationDelay);
+    await jan.close();
+
+    conferir(atrasoPopup !== atrasoJanela,
+      `as fases deveriam diferir: pop-up ${atrasoPopup}, janela ${atrasoJanela}`);
+  });
+
+  // A lua da janela principal faz o MESMO gesto do pop-up no mesmo evento:
+  // dois gestos diferentes para o mesmo fato seriam pior que nenhum.
+  await teste('a lua do Início também dá o pop ao terminar', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    await p.waitForSelector('.hero-lua');
+    await p.evaluate(() => window.__emitir('transcript.final',
+      { cycleId: 'c1', text: 'subir o cluster' }));
+    await p.waitForSelector('.hero-lua.pop', { timeout: 1500 });
+    await p.waitForSelector('.hero-lua.pop', { state: 'detached', timeout: 2000 });
+    await p.close();
+  });
+
   await browser.close();
   srv.close();
 
