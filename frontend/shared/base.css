@@ -20,6 +20,16 @@ body {
   color: var(--fg);
 }
 
+/* A janela principal e uma coluna de altura cheia: cabecalho e abas em cima,
+   conteudo rolando no meio, rodape colado embaixo. Sem isto o rodape sobe e
+   fica no meio da tela quando ha pouco conteudo. */
+body.janela {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+body.janela main { flex: 1; overflow-y: auto; }
+
 .pill {
   font-size: 12px;
   padding: 2px 8px;

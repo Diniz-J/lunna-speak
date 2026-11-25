@@ -203,7 +203,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	a.Service = app.NewService(app.ServiceDeps{
 		Orchestrator: orq, Store: store, Models: modelMgr, Engine: engine,
 		Devices: devices, History: history, Dictionary: dict, Injector: injector,
-		Events: a.Bus, Version: o.Version, Commit: o.Commit,
+		Events: a.Bus, Hotkeys: hotkeys, Version: o.Version, Commit: o.Commit,
 		DataDir: dataDir, DatabasePath: dbPath,
 	})
 

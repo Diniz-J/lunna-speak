@@ -38,6 +38,26 @@ Regras que o frontend deve respeitar:
    pt-BR pronto para exibir (`SessionError`); o frontend escolhe o ícone pelo
    `code`.
 
+## Testes
+
+A janela principal é verificada num Chromium de verdade, sem Wails e sem
+Windows:
+
+```bash
+node scripts/test-ui.mjs
+```
+
+Isso é possível justamente por causa da regra do `bridge.js` acima: como ele é
+a única camada que conhece o objeto global do Wails, o script instala um
+backend falso em `window.go.app.Service` e dirige a UI como um usuário faria.
+Roda no CI (job `ui`).
+
+O que esses testes cobrem é comportamento, não aparência: que cada aba chama o
+método certo, que o formulário envia **patch parcial**, que texto do usuário
+nunca vira HTML, que erro do backend aparece na barra de status, e que
+divergência de protocolo para a UI. Não há comparação de screenshot — um teste
+de pixel aqui quebraria a cada ajuste de CSS sem apontar defeito real.
+
 ## Desenvolvimento
 
 ```bash
