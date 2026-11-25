@@ -22,7 +22,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `config` | padrões válidos, agregação de problemas, parser de combo, round-trip do store, arquivo corrompido | validação é a primeira linha de defesa contra "o app não liga" |
 | `events` | política de backpressure, `Seq` monotônico, concorrência, `Notify` não bloqueante | 30 eventos/s é onde um bug de fila aparece |
 | `hotkey/win32` | `ParseCombo` e `Describe` | o parser é puro: roda em Linux e cobre o que o usuário digita errado |
-| `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo` |
+| `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo`; o adaptador completo tem testes próprios sob a tag — ver abaixo |
 | `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse`, e o cliente HTTP contra `httptest` | o formato do WAV e o JSON do servidor são contratos externos |
 | `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash, e o **download com retomada** contra `httptest` | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
@@ -52,6 +52,36 @@ sem arquivo de banco:
 | `TestModoPromptLigaPeloAppEmFoco` | `WindowsTerminal.exe` em foco ⇒ modo prompt |
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
+
+### Testes da captura de áudio, com o backend nulo do miniaudio
+
+O adaptador de captura é o único código com cgo do projeto, atrás da tag
+`malgo` ([ADR-003](DECISOES.md#adr-003--malgo-para-captura-de-áudio-o-único-cgo-do-projeto)).
+Seria natural assumir que testá-lo exige microfone — e **não exige**: o
+miniaudio tem um backend nulo, que simula um dispositivo e entrega silencio.
+Com ele o adaptador roda inteiro num runner Linux sem placa de som, e é isso
+que o job `audio` do CI faz.
+
+| Teste | O que prova |
+|---|---|
+| `TestEntregaFramesDoTamanhoExato` | frames de **320 amostras** (20 ms a 16 kHz) e `Seq` monotônico. Tamanho errado aqui significa taxa errada chegando ao whisper — um bug que não dá erro, só transcrição ruim |
+| `TestFrameMillisMudaOTamanhoDoFrame` | a configuração não é decorativa: 40 ms dá 640 amostras |
+| `TestConsumidorParadoGeraDescarteSemTravar` | com o consumidor parado 1,5 s houve **~67 descartes** e a captura continuou viva — se o envio travasse o thread de áudio, não viria mais nada |
+| `TestSeqRevelaODescarteNaFronteira` | o `Seq` salta na retomada (observado: de 1 para 44), que é como o consumidor detecta perda sem comparar relógio |
+| `TestStopFechaOCanal`, `TestStopEhIdempotente` | encerramento determinístico, e `Stop` duas vezes não é erro |
+| `TestCtxCanceladoEncerraACaptura` | cancelar o `ctx` encerra — é por aí que o orquestrador desliga |
+| `TestStartComCapturaAtivaRecusa` | `Start` não é reentrante, como o contrato exige |
+| `TestReiniciarACapturaDepoisDoStop` | trocar de microfone nas configurações não exige reiniciar o processo |
+| `TestDeviceIDInvalidoFalhaClaro` | `ErrDeviceNotFound` antes de tocar no dispositivo |
+| `TestDevicesListaODispositivoSimulado` | a enumeração devolve id e nome utilizáveis pela tela de configurações |
+
+**Uma correção de teste que vale registrar**, porque a primeira versão estava
+errada e o erro é sutil. Eu esperava que uma rajada de leituras após uma pausa
+mostrasse buraco no `Seq`. Não mostra: como o descarte tira sempre o **mais
+antigo**, o canal guarda em todo momento os N frames mais **recentes**, que são
+contíguos entre si. O buraco aparece na *fronteira* — entre o último frame lido
+antes da pausa e o primeiro depois. O teste passou a afirmar isso, que é
+também o que o consumidor real observa.
 
 ### Testes dos adaptadores Win32, executados no runner do Windows
 
@@ -350,6 +380,13 @@ e a leitura do nível de integridade — ver abaixo.
 | C5 | Microfone tomado em modo exclusivo por outro app | `device_unavailable` com explicação |
 | C6 | Dispositivo de 48 kHz estéreo | transcrição normal (confirma downmix e reamostragem) |
 | C7 | Falar por 3 minutos com `maxSegmentSeconds = 120` | áudio truncado no início, aviso na UI, sem estouro de memória |
+
+*Não automatizável:* o que depende de **hardware e de voz** — reação da onda,
+troca de dispositivo a quente, permissão do Windows, modo exclusivo. O ciclo de
+vida do adaptador e a conversão de formato **são** automatizados e rodam no CI
+com o backend nulo do miniaudio; ver abaixo. C6 em particular é verificado em
+parte: o downmix e a reamostragem têm teste, mas só um dispositivo real de
+48 kHz estéreo confirma a cadeia inteira.
 
 ### Motor
 

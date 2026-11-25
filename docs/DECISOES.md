@@ -127,6 +127,14 @@ Windows isso significa WASAPI via COM.
 | `ebitengine/oto` | foca em *playback*, não em captura |
 | Chamar `ffmpeg.exe` como processo filho | mais um binário de 80 MB no instalador, e latência de start a cada ditado |
 
+**Consequência que não era óbvia ao decidir, e que virou um ganho:** o
+miniaudio traz um **backend nulo**, que simula um dispositivo e entrega
+silêncio. Isso tornou o adaptador testável *de verdade* sem hardware — o CI
+executa a captura inteira num runner Linux sem placa de som, com `-race` para
+validar as regras de `unsafe.Pointer` na reinterpretação do buffer vindo do C.
+Uma implementação WASAPI própria não teria esse caminho de teste, o que reforça
+a decisão por um motivo que não estava na análise original.
+
 **Trade-offs.** O cgo fica **contido em um pacote**: o build de release passa
 `-tags malgo` com MinGW presente, e o build padrão (CI, `go vet`,
 desenvolvimento em Linux) usa o stub ou o fake. As partes puras —
