@@ -53,6 +53,35 @@ sem arquivo de banco:
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
 
+### Testes do supervisor do motor, com processo filho de verdade
+
+`internal/adapters/whisper/supervisor_test.go` é o único teste do repositório
+que **sobe um processo de verdade** — e deliberadamente. O que se quer provar
+ali é o ciclo de vida do `whisper-server` (ele morreu? reiniciou? o watchdog
+desistiu na hora certa?), e um fake de `exec.Cmd` provaria apenas que o fake
+funciona.
+
+O processo filho é o **próprio binário de teste**, reexecutado: `TestMain` vê
+`LUNNA_FAKE_WHISPER_MODE` no ambiente e, em vez de rodar os testes, se comporta
+como um `whisper-server` (serve `/health`, grava o `argv` recebido num arquivo).
+Não há binário externo, nem download, nem modelo de 500 MB — e roda em Linux.
+
+| Teste | O que prova |
+|---|---|
+| `TestSupervisorSobeEFicaSaudavel` | `Start` só retorna depois de `/health` passar; `Status()` traz endpoint, PID e `ModelID` |
+| `TestSupervisorStartEhIdempotente` | dois `Start` não geram dois processos |
+| `TestFalhaDeBootTrazASaidaDoProcesso` | o `stderr` do filho ("modelo corrompido") chega ao `Hint` do erro — sem isso o usuário vê "o motor não subiu" e nada mais |
+| `TestBootFalhaRapidoQuandoOProcessoMorreNaHora` | um binário que nem sobe falha em milissegundos, **não** nos 15 s do timeout de boot |
+| `TestStopEhIdempotenteEDerrubaOMotor` | `Stop` duas vezes não entra em pânico; o processo morre |
+| `TestWatchdogReiniciaQuandoOProcessoMorre` | morte inesperada ⇒ novo processo, `Restarts` incrementado |
+| `TestWatchdogDesisteNoLimiteDeReinicios` | `MaxRestarts` é um disjuntor real: para de reiniciar e explica no `LastError` |
+| `TestSwitchModelUsaONovoCaminhoDoModelo` | troca de modelo reinicia o processo com o `--model` novo (verificado no `argv` gravado) |
+| `TestStartRecusaConfiguracaoIncompleta` | binário/modelo vazios falham com `ErrInvalidConfig` antes de tentar executar nada |
+| `TestBuildArgs` / `TestFreePortDevolvePortaUsavel` | `--no-gpu` só com GPU `off`; a porta efêmera é de fato vinculável |
+
+O pacote roda com `-race`: o supervisor tem o watchdog, a espera de `/health` e
+`Stop` concorrendo pelos mesmos campos, e é a classe de bug mais provável ali.
+
 ### Os fakes
 
 Escritos a mão, não gerados — eles documentam o contrato de forma executável
@@ -101,15 +130,40 @@ GOOS=windows CGO_ENABLED=0 staticcheck ./...
 O binário é instalado **sem** `GOOS` e só então executado com `GOOS=windows`:
 instalar com `GOOS=windows` geraria um `.exe` que o Linux não executa.
 
+#### O ponto cego que o `GOOS=windows` **não** fecha
+
+`go vet` e `staticcheck` cruzados pegam problemas de compilação e de lint no
+código Windows, mas não executam nada. Um teste que **passa em Linux e falha
+em Windows** por diferença de comportamento em tempo de execução escapa dos
+dois, e o primeiro a reclamar é o job do Windows.
+
+O caso concreto que já aconteceu: `filepath.Clean("/modelos/x.bin")` devolve
+`/modelos/x.bin` em Linux e `\modelos\x.bin` em Windows. O supervisor está
+certo em normalizar o separador; eram as **asserções** dos testes que fixavam
+a string POSIX na mão. Dois testes verdes aqui, vermelhos lá.
+
+A regra prática: em asserção sobre caminho, compare com
+`filepath.Clean`/`filepath.Join`, nunca com uma string literal com `/`. Como
+**entrada** de teste, a string POSIX é legítima — é só do lado esperado que
+ela mente.
+
+Não existe atalho local para essa classe: `GOOS=windows go test` não executa
+(binário de Windows em Linux). O job do Windows é a única rede, e é por isso
+que ele existe mesmo sendo o mais lento.
+
 #### Exceções de lint, e quando removê-las
 
-Dois pacotes têm `staticcheck.conf` próprio desligando `U1000` ("unused"),
-cada um com justificativa no arquivo:
+Um pacote tem `staticcheck.conf` próprio desligando `U1000` ("unused"), com a
+justificativa no arquivo:
 
 | Pacote | Por quê | Remover quando |
 |---|---|---|
-| `internal/adapters/whisper` | os campos de estado do processo e `waitHealthy` descrevem a implementação planejada de `Start`/`Stop` | `Start` e `Stop` implementados |
 | `internal/adapters/inject/win32` | `clipboardRetry` e `warnedLossy` descrevem a política de retry e o aviso único do ADR-004 | `pasteText`, `Snapshot` e `Restore` implementados |
+
+`internal/adapters/whisper` tinha a mesma exceção e **já não tem**: com o
+supervisor implementado, nenhum símbolo ali é mais só desenho. Essa é a forma
+certa de usar o mecanismo — a exceção vence quando o código a torna
+desnecessária.
 
 A alternativa — apagar os símbolos e re-adicioná-los na implementação —
 esconderia essas decisões de quem vai implementar. O `U1000` segue ligado em
@@ -201,6 +255,8 @@ o que se quer verificar.
 | # | Verificação | Esperado |
 |---|---|---|
 | F1 | `lunnactl doctor` em máquina saudável | tudo OK, nada PENDENTE depois da implementação completa |
+| F1b | `lunnactl doctor` com o `whisper-server` presente | a verificação `motor de transcricao` **sobe o processo de verdade**, espera `/health`, reporta `OK subiu em http://127.0.0.1:NNNNN (pid N)` e o derruba; com `MaxRestarts: 0`, para que um crash apareça em vez de ser escondido por um reinício |
+| F1c | `lunnactl doctor` com `whisper.binary_path` apontando para lixo | `ERRO o processo do motor terminou antes de ficar pronto`, em milissegundos |
 | F2 | `lunnactl doctor` sem modelo | `AVISO` no modelo, demais verificações continuam |
 | F3 | `config.json` corrompido à mão | app sobe com padrões, **arquivo preservado**, UI avisa |
 

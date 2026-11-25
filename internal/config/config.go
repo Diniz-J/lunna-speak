@@ -117,6 +117,12 @@ type Whisper struct {
 	// InitialPromptBudget limita os caracteres do dicionario no initial_prompt
 	// (o whisper.cpp corta em 224 tokens; ~700 caracteres e um teto seguro).
 	InitialPromptBudget int `json:"initialPromptBudget"`
+	// ExtraArgs sao argumentos extras passados ao whisper-server, depois dos
+	// que o supervisor monta. Existe porque o conjunto de flags do binario
+	// varia entre releases do whisper.cpp: e a saida para uma flag nova ou
+	// renomeada sem precisar de um build novo do Lunna. Vazio por padrao.
+	// Ver docs/RISCOS.md, R-11.
+	ExtraArgs []string `json:"extraArgs"`
 }
 
 // Output configura a entrega do texto.

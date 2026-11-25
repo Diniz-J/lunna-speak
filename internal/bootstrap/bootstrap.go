@@ -29,6 +29,7 @@ import (
 	"github.com/Diniz-J/lunna-speak/internal/observability"
 	"github.com/Diniz-J/lunna-speak/internal/platform/sqlitedriver"
 	"github.com/Diniz-J/lunna-speak/internal/ports"
+	"github.com/Diniz-J/lunna-speak/internal/uibridge"
 )
 
 // Options parametriza a montagem.
@@ -123,6 +124,8 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Host:             cfg.Whisper.Host,
 		Port:             cfg.Whisper.Port,
 		Threads:          cfg.Whisper.Threads,
+		BeamSize:         cfg.Whisper.BeamSize,
+		ExtraArgs:        cfg.Whisper.ExtraArgs,
 		GPU:              cfg.Whisper.GPU,
 		Language:         cfg.Model.Language,
 		StartupTimeout:   cfg.Derive().StartupTimeout,
@@ -130,6 +133,18 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Health: func(ctx context.Context, endpoint string) error {
 			c := whisper.NewClient(whisper.Options{Endpoint: endpoint, Timeout: 2 * time.Second})
 			return c.Health(ctx)
+		},
+		// Liga o motor ao cliente. Sem isto o cliente ficaria sem endpoint (e
+		// nunca transcreveria) e, depois de um reinicio ou troca de modelo,
+		// falaria com a porta do processo morto: cada (re)inicio com port 0
+		// escolhe uma porta nova.
+		OnReady: func(st ports.EngineStatus) {
+			client.SetEndpoint(st.Endpoint)
+			client.SetModelID(st.ModelID)
+			a.Bus.Publish(uibridge.EventEngineStatus, uibridge.EngineStatus{
+				Running: st.Running, ModelID: st.ModelID,
+				Endpoint: st.Endpoint, Restarts: st.Restarts, LastError: st.LastError,
+			})
 		},
 	})
 	a.Engine = engine
@@ -191,6 +206,19 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Events: a.Bus, Version: o.Version, Commit: o.Commit,
 		DataDir: dataDir, DatabasePath: dbPath,
 	})
+
+	if o.StartEngine {
+		if err := engine.Start(ctx); err != nil {
+			// Deliberadamente nao fatal: o app sobe, a UI mostra engine.status
+			// e o usuario conserta o caminho do binario ou baixa o modelo. Um
+			// boot abortado aqui deixaria ele sem nenhuma forma de corrigir.
+			logger.Error("motor de transcricao nao subiu",
+				slog.String("motivo", domain.Hint(err)), slog.Any("erro", err))
+			a.Bus.Publish(uibridge.EventEngineStatus, uibridge.EngineStatus{
+				Running: false, ModelID: cfg.Model.Active, LastError: domain.Hint(err),
+			})
+		}
+	}
 
 	logger.Info("lunna-speak montado",
 		slog.String("versao", o.Version),
