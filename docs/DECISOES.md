@@ -285,9 +285,16 @@ final **só depois** da verificação: nunca existe arquivo com nome definitivo 
 conteúdo não verificado.
 
 **GPU.** O `whisper-server` não tem flag de vendor: a aceleração é definida pelo
-**pacote** (`cpu`, `cublas`, `vulkan`). Então a configuração `whisper.gpu`
-seleciona qual binário usar, e o instalador embarca a variante CPU (funciona em
-qualquer máquina); a de GPU é baixada sob demanda pela UI.
+**pacote**. Então a configuração `whisper.gpu` seleciona qual binário usar, e o
+instalador embarca a variante CPU (funciona em qualquer máquina); a de GPU é
+baixada sob demanda pela UI.
+
+> **Correção (ADR-011).** Esta decisão dizia que os pacotes eram `cpu`, `cublas`
+> e `vulkan`. **Não existe pacote Vulkan.** O `release.yml` do whisper.cpp
+> empacota para Windows apenas CPU, BLAS e cuBLAS — nenhuma release publica
+> Vulkan. O valor `vulkan` foi removido de `whisper.gpu`, do select da tela de
+> configurações e do script de download, porque era uma escolha que o usuário
+> selecionava e o projeto não tinha como cumprir.
 
 **Alternativas.**
 
@@ -511,3 +518,102 @@ manter código que nada usa "para o caso de um dia" é como se acumula peso mort
 num repositório — ainda mais num que se propõe a documentar decisões. A
 geometria fica registrada aqui, e o protótipo fica no histórico do Git, que é
 onde protótipo descartado mora.
+
+---
+
+## ADR-011 — O motor fixo na v1.9.2, achatado em `engine\`, ao lado do executável
+
+**Contexto.** Nada disto era teoria: o script de download estava quebrado, e o
+app não subiria o motor nem com o binário em disco.
+
+Três defeitos independentes, todos encontrados conferindo a fonte primária (o
+repositório e o artefato de release do whisper.cpp, não a memória):
+
+1. **A versão fixada, `v1.7.4`, não publica binário de Windows.** E não bastava
+   subir o número.
+2. **O nome do pacote de GPU era montado por concatenação** — `whisper-cublas-bin-x64.zip`,
+   que nunca existiu.
+3. **`whisper.binaryPath` vazio não resolvia nada.** O comentário prometia
+   `<instalação>\engine`, `CONFIG.md` repetia a promessa, e ninguém derivava:
+   o bootstrap passava o campo cru, e o supervisor recusava com *"caminho do
+   whisper-server não configurado"*. Quem instalasse e não editasse o JSON à
+   mão não ditava. É o mesmo padrão dos ajustes mortos da varredura do #21 —
+   contrato cumprido nas pontas, morto no meio —, aqui no caminho crítico.
+
+### Por que a v1.9.2, e por que ela não "envelhece" para v1.9.3
+
+Até a v1.9.2, empurrar uma tag `v*` disparava o `release.yml`, que compilava e
+anexava os pacotes. Depois disso o projeto **separou as duas coisas**:
+
+| workflow | dispara em | anexa binário |
+|---|---|---|
+| `make-release.yml` | tag `v*` | **não** — só cria o release e a descrição |
+| `release.yml` | `b*` (dev releases) | sim |
+
+O cabeçalho do `release.yml` novo diz textualmente: *"Pushing a v\* tag does not
+trigger this workflow"*. Então a v1.9.2 é a **última `vX.Y.Z` com binário de
+Windows**, e as v1.9.3–v1.9.6 têm release sem anexo.
+
+A consequência prática: *"atualizar para a versão mais recente"* produz um 404,
+não uma atualização. Por isso a tabela de assets do script é **indexada por
+versão** e recusa versão que ninguém conferiu — em vez de montar a URL por
+fórmula e descobrir o erro em tempo de download.
+
+### Por que achatar o `Release\` do pacote
+
+O `.zip` é um `Compress-Archive` do diretório de build, então tudo vem dentro de
+`Release\`. Manter esse nível **quebraria o motor**, e não por estética: os
+binários são compilados com `BUILD_SHARED_LIBS` e `GGML_BACKEND_DL`, e o ggml
+escolhe a variante de CPU em tempo de execução enumerando `ggml-cpu-*.dll` **no
+diretório do executável** (`ggml_backend_load_best`, em `ggml-backend-reg.cpp`:
+os caminhos de busca são o diretório do executável e o corrente). Exe em
+`engine\` e DLLs em `engine\Release\` dá um processo que sobe e não acha backend.
+
+E só o necessário: o pacote da v1.9.2 traz **19,9 MiB em 37 arquivos**, dos
+quais o servidor usa **9,8 MiB em 13**. O resto é ferramenta de exemplo
+(`whisper-talk-llama.exe`, `SDL2.dll`, `wchess`, `parakeet`) e binário de teste
+— que iriam parar dentro do instalador entregue ao usuário final.
+
+### Por que o padrão é relativo ao executável, e não ao diretório de dados
+
+| | onde | por quê |
+|---|---|---|
+| banco, modelos | `%LOCALAPPDATA%` | são do usuário, crescem, sobrevivem à reinstalação |
+| **motor** | ao lado do `.exe` | é parte do programa, tem versão casada com o código, é substituído junto |
+
+É por isso que `EnginePath` não recebe `dataDir` como `DatabasePath` e
+`ModelsDir` recebem.
+
+E relativo ao **executável**, não ao diretório corrente: o mesmo `.exe` aberto
+do atalho do menu iniciar, do autostart no login ou de um duplo clique no
+explorador tem *cwd* diferentes, e o motor não pode se mover por isso.
+`go build` no repositório deixa o exe na raiz, onde `engine\` também fica, então
+o desenvolvimento normal continua funcionando; `go run` compila para um
+diretório temporário e aí é preciso `LUNNA_WHISPER_BINARY_PATH`.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Usar uma tag `b*`, que tem binário recente | são *dev releases* pelo nome que o próprio projeto dá; e exige novo hash a cada troca. Possível, mas é outra decisão |
+| Procurar o motor no `PATH` | o motor é versionado com o app; pegar um `whisper-server` qualquer da máquina troca um erro claro por uma incompatibilidade silenciosa de flags (R-11) |
+| Cair para o diretório corrente quando o do executável não tem o motor | o padrão passaria a depender de como o app foi aberto — exatamente o bug que o parágrafo acima evita |
+| Versionar o binário no repositório | dezenas de MB, licença própria, cadência de release independente |
+| Montar o nome do asset por fórmula e tentar | é o que havia; o erro aparecia só no download, com 404 e sem dizer o porquê |
+
+**Trade-offs.** O pin precisa de revisão manual: quando o projeto voltar a
+publicar binário numa `v*`, ou quando a decisão de usar `b*` for tomada, é
+preciso registrar o novo hash. Ficou escrito no `-Help` do script em vez de só
+num TODO, porque é a pergunta que quem for atualizar vai fazer.
+
+### O que o hash garante aqui, e o que não garante
+
+O `v1.9.2/whisper-bin-x64.zip` entrou no `KnownHashes` com **uma medição**: o
+pacote foi baixado e hasheado durante a revisão desta mudança. Diferente dos
+modelos em `catalog.go`, não houve segunda fonte independente — a API de
+releases do GitHub expõe um campo `digest` por asset, e conferir por ele
+fecharia o cruzamento.
+
+O que o hash garante é o que o projeto precisa: **um download futuro que não
+corresponda ao revisado aqui é recusado**, e o executável que entra no
+instalador não é um que ninguém olhou.

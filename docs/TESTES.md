@@ -162,6 +162,24 @@ Quatro decisões, todas com teste e verificadas por mutação:
   simples, ou a versão do `whisper-server` não emite `no_speech_prob`, não há o
   que julgar. Adivinhar pela aparência da frase seria a lista de frases
   proibidas que o desenho recusou — uma corrida infinita contra o corpus;
+
+  > **Verificado na fonte, não mais em aberto.** Ficou pendente aqui se o
+  > `whisper-server` realmente preenche o campo. Preenche: no código da v1.9.2
+  > (`examples/server/server.cpp`), o ramo `verbose_json` emite
+  > `segment["no_speech_prob"] = whisper_full_get_segment_no_speech_prob(...)`,
+  > e o valor é real — vem da probabilidade do token de "sem fala" calculada na
+  > decodificação (`src/whisper.cpp`), guardada por segmento. O cliente já pede
+  > `response_format=verbose_json`, que é o único formato que traz o campo.
+  >
+  > Há um `// TODO ... no_speech_prob are not implemented yet` **uma linha
+  > acima** da linha que o emite: o comentário é velho e se refere ao
+  > `compression_ratio`, que de fato segue comentado. Vale registrar porque é
+  > exatamente o tipo de comentário que faria alguém concluir o contrário
+  > lendo rápido.
+  >
+  > A guarda continua certa de todo modo: ela protege do formato `json`
+  > simples e de uma versão futura que mude o contrato (R-11), não de uma
+  > suposição sobre a v1.9.2;
 - **limiar zero desliga**, em vez de significar "o mais agressivo possível":
   com zero toda frase teria `prob >= limiar` e o filtro apagaria a transcrição
   inteira. É a mesma leitura que `retentionDays` faz do zero;
@@ -171,6 +189,22 @@ Quatro decisões, todas com teste e verificadas por mutação:
 
 O filtro é o **primeiro** da cadeia: não faz sentido aplicar o dicionário, nem
 gastar uma ida ao LLM local, sobre uma frase que vai ser descartada.
+
+> **O motor tem um limiar próprio, e ele não cobre este caso.** Verificado no
+> código da v1.9.2: o `whisper.cpp` descarta um segmento internamente só quando
+> `no_speech_prob > no_speech_thold` **e** `avg_logprobs < logprob_thold` — as
+> duas condições, não uma (`src/whisper.cpp`, `is_no_speech`).
+>
+> A alucinação clássica falha a segunda. O modelo está **confiante** na frase
+> que inventou — são os créditos de legenda mais prováveis do corpus —, então
+> `avg_logprobs` fica alto, `is_no_speech` dá falso, e o segmento **sai na
+> resposta** com `no_speech_prob` alto.
+>
+> É exatamente o caso que o nosso filtro pega, usando `no_speech_prob`
+> sozinho. Então o filtro não é uma segunda linha do que o motor já faz: é a
+> única linha que trata o caso comum. Subir o `--no-speech-thold` do servidor
+> (a flag existe) não resolveria, porque a condição que falha é a outra — e
+> exigiria reiniciar o processo para mudar.
 
 #### A retenção do histórico
 
@@ -245,6 +279,45 @@ os outros jobs.
 
 **O que ele não prova:** que a janela abre. Isso exige WebView2 e sessão
 gráfica, e continua no checklist manual.
+
+#### O caminho do motor, e uma escolha que não dava para cumprir
+
+`whisper.binaryPath` vazio era documentado como `<instalação>\engine` — em
+`config.go`, em `CONFIG.md` — e **ninguém derivava**. O bootstrap passava o
+campo cru ao supervisor, que recusava com *"caminho do whisper-server não
+configurado"*. Quem instalasse o app e não editasse o JSON à mão não ditava.
+Mesmo padrão dos ajustes mortos da varredura anterior, agora no caminho
+crítico de subir o motor. Ver ADR-011.
+
+| Teste | O que prova |
+|---|---|
+| `EnginePath respeita o caminho configurado` | o override volta **intacto**, sem ser recomposto |
+| `EnginePath padrão fica em engine` | absoluto, e termina em `engine\whisper-server[.exe]` |
+| `EnginePath não depende do diretório corrente` | troca de diretório com `t.Chdir` e o caminho **não muda** |
+| `EnginePath não fica no diretório de dados` | o motor é parte do programa, não dado do usuário |
+| `GPU não oferece vulkan` | o valor é recusado pela validação |
+| `GPU aceita o que tem pacote` | `auto`, `off` e `cuda` continuam válidos |
+
+O terceiro é o que tem valor de verdade — os outros poderiam ser satisfeitos
+por implementações erradas. Ele testa a **propriedade**, não o caminho: o mesmo
+`.exe` aberto do atalho do menu iniciar, do autostart no login ou de um duplo
+clique no explorador tem *cwd* diferentes, e o motor não pode se mover por
+isso. Asserir o caminho literal seria copiar a implementação para o teste.
+
+O último par existe porque, sem ele, recusar **todos** os valores passaria no
+teste do `vulkan`.
+
+Verificados por mutação: ignorar o caminho configurado, derivar do `cwd` em vez
+do executável, perder o segmento `engine`, pôr o motor no diretório de dados,
+voltar a aceitar `vulkan` e recusar tudo — cada um mata exatamente um teste.
+
+**O que isto não cobre.** Que o binário *sobe* nesta máquina: isso é o
+`lunnactl doctor`, que passou a resolver o caminho pelo mesmo `EnginePath` (três
+pontos dele liam o campo cru) e por isso agora consegue de fato testar o motor
+em vez de dizer "pendente". O script de download é PowerShell e não tem teste
+automático — o `release.yml` o executa, o que o exercita de verdade, e ele falha
+fechado quando o hash não confere.
+
 
 ### Testes do pop-up do atalho
 

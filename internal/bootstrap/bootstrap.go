@@ -119,6 +119,16 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	dict := sqliterepo.NewDictionaryRepo(db)
 	modelMgr := models.NewManager(config.ModelsDir(cfg, dataDir), cfg.Model.AllowDownload)
 
+	// NAO DERRUBA A MONTAGEM. Nao localizar o motor e o app subindo com o
+	// ditado indisponivel -- o usuario ainda abre as configuracoes, ve o
+	// historico e baixa modelos --, e o supervisor ja traduz caminho vazio em
+	// ErrEngineUnavailable. Mas o motivo tem de ficar registrado, senao o
+	// sintoma vira "o ditado nao funciona" sem rastro.
+	enginePath, err := config.EnginePath(cfg)
+	if err != nil {
+		logger.Error("nao foi possivel resolver o caminho do whisper-server", "erro", err)
+	}
+
 	// O cliente HTTP e criado antes do supervisor porque o supervisor usa o
 	// Health dele para esperar o processo ficar pronto.
 	client := whisper.NewClient(whisper.Options{
@@ -126,7 +136,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		Timeout: cfg.Derive().RequestTimeout,
 	})
 	engine := whisper.NewSupervisor(whisper.SupervisorOptions{
-		BinaryPath:       cfg.Whisper.BinaryPath,
+		BinaryPath:       enginePath,
 		ModelPath:        modelMgr.Path(domain.ModelID(cfg.Model.Active)),
 		ModelID:          domain.ModelID(cfg.Model.Active),
 		ResolveModelPath: modelMgr.Path,

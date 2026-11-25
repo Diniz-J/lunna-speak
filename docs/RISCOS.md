@@ -195,12 +195,22 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
   nova, renomeada ou específica de release entra por ali, e o usuário (ou o
   próximo release do Lunna) não precisa de um build novo para contornar.
 - Versão fixada em `fetch-whisper-server.ps1` — a atualização é uma decisão,
-  não um acidente.
+  não um acidente. E, desde a v1.9.2, é uma decisão **inevitável**: o
+  whisper.cpp parou de anexar binário às tags `vX.Y.Z` (passaram a sair em
+  tags `b*`), então não existe "atualizar para a última versão" — ver ADR-011.
+  O script indexa os nomes de asset **por versão**, porque eles já mudaram de
+  forma não derivável entre releases.
 - `/health` checado no boot, e o `stderr` do processo guardado num *ring
   buffer* que vai para o `Hint` do erro: se a flag foi rejeitada, a mensagem do
   próprio binário aparece no diagnóstico em vez de "falhou".
 - `parseResponse` isolado e testado contra JSON fixo — uma mudança de contrato
   no `/inference` quebra um teste, não a transcrição do usuário.
+- **Conferido contra a v1.9.2** (a versão fixada, ver ADR-011): as sete flags
+  que o supervisor monta — `--model`, `--host`, `--port`, `--threads`,
+  `--beam-size`, `--language`, `--no-gpu` — todas existem no
+  `examples/server/server.cpp` dessa release, e o `verbose_json` emite
+  `no_speech_prob`. Isso vale para a versão fixada, e é o motivo de ela ser
+  fixada: a conferência tem um alvo.
 - Uma recusa `4xx` do `/inference` (o sintoma típico de um **campo do
   formulário** renomeado) carrega a mensagem do próprio binário para o `Hint`
   do erro, com teste que falha se essa pista for perdida. Sem isso, o usuário
