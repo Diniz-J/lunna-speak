@@ -183,6 +183,34 @@ window.go = { app: { Service: {
 }}};
 `;
 
+/**
+ * Abre o pop-up com o shim do runtime instalado.
+ *
+ * Espelha o que o host Go faz em internal/adapters/overlay: injeta
+ * webview2-shim.js ANTES de qualquer script da página (lá é
+ * AddScriptToExecuteOnDocumentCreated, aqui é addInitScript) e depois entrega
+ * eventos chamando window.__lunnaOverlayPost.
+ *
+ * Nenhum WebView2 envolvido: é o mesmo código rodando num Chromium comum, que
+ * é o que a separação do bridge.js torna possível.
+ */
+async function abrirPopup(browser, base) {
+  const shim = await readFile(new URL('../frontend/overlay/webview2-shim.js', import.meta.url), 'utf8');
+  const pagina = await browser.newPage();
+  paginaAtual = pagina;
+  const erros = [];
+  pagina.on('pageerror', (e) => erros.push(e.message));
+  pagina.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
+
+  await pagina.addInitScript(shim);
+  await pagina.goto(`${base}/overlay/index.html`);
+  pagina.__erros = erros;
+  // Entrega um evento como o host entregaria.
+  pagina.emitir = (type, payload) =>
+    pagina.evaluate(({ t, p }) => window.__lunnaOverlayPost({ type: t, payload: p }), { t: type, p: payload });
+  return pagina;
+}
+
 // --- arcabouço de teste ---
 
 let passou = 0;
@@ -535,6 +563,123 @@ async function main() {
       (await p.locator('#history-list .erro').textContent()).includes('banco de dados'),
       'a mensagem do backend deveria aparecer',
     );
+    await p.close();
+  });
+
+  console.log('\npop-up do atalho:');
+
+  // O TESTE MAIS IMPORTANTE DESTE ARQUIVO.
+  //
+  // O R-01 foi medido (ver docs/RISCOS.md): clicar em conteúdo focável dentro
+  // do pop-up o ativa apesar do MA_NOACTIVATE, e a partir dali o ditado é
+  // colado no nosso próprio app em vez de no editor do usuário. A regra está
+  // escrita em comentário no index.html, mas comentário não impede ninguém de
+  // adicionar um botão de fechar. Este teste impede.
+  await teste('o pop-up NÃO contém nada focável (restrição do R-01)', async () => {
+    const p = await abrirPopup(browser, base);
+    const focaveis = await p.evaluate(() => {
+      const seletor = 'a[href], button, input, select, textarea, [tabindex], [contenteditable]';
+      return [...document.querySelectorAll(seletor)].map((el) => el.outerHTML.slice(0, 80));
+    });
+    conferirIgual(focaveis, [], 'elementos focáveis encontrados no pop-up');
+
+    // E nenhum elemento consegue receber foco por programa, o que cobre
+    // também um elemento focável por um caminho que o seletor não preveja.
+    const focou = await p.evaluate(() => {
+      for (const el of document.body.querySelectorAll('*')) {
+        el.focus?.();
+        if (document.activeElement === el) return el.tagName;
+      }
+      return null;
+    });
+    conferirIgual(focou, null, 'elemento que aceitou foco');
+    await p.close();
+  });
+
+  await teste('o shim instala runtime.EventsOn e a porta do host', async () => {
+    const p = await abrirPopup(browser, base);
+    const tem = await p.evaluate(() => ({
+      eventsOn: typeof window.runtime?.EventsOn,
+      porta: typeof window.__lunnaOverlayPost,
+    }));
+    conferirIgual(tem, { eventsOn: 'function', porta: 'function' }, 'API do shim');
+    await p.close();
+  });
+
+  await teste('state.changed atualiza indicador e texto', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'recording');
+    conferirIgual(await p.locator('#overlay-text').textContent(), 'Ouvindo...', 'texto em recording');
+
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('overlay-text').textContent === 'Transcrevendo...');
+    await p.close();
+  });
+
+  await teste('transcript.final mostra o texto ditado, como texto', async () => {
+    const p = await abrirPopup(browser, base);
+    const ditado = 'kubectl apply -f <deployment> & espera';
+    await p.emitir('transcript.final', { text: ditado, partial: false, language: 'pt', cycleId: 'c1', historyId: 1 });
+    await p.waitForFunction((t) => document.getElementById('overlay-text').textContent === t, ditado);
+    // O texto veio do que a pessoa falou: não pode virar marcação.
+    conferirIgual(await p.locator('#overlay-text').evaluate((el) => el.children.length), 0,
+      'filhos criados a partir do texto ditado');
+    await p.close();
+  });
+
+  await teste('session.error mostra a mensagem do backend', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('session.error', {
+      code: 'engine_unavailable', message: 'o motor nao respondeu', cycleId: 'c1', recoverable: true,
+    });
+    await p.waitForFunction(() => document.getElementById('overlay-text').textContent === 'o motor nao respondeu');
+    await p.close();
+  });
+
+  // Fora de recording não chegam mais níveis. Sem limpar, o último quadro
+  // ficaria congelado na tela e o cronômetro mentindo.
+  await teste('sair de recording limpa onda e cronômetro', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('audio.levels', {
+      rms: 0.5, peak: 0.8, bands: Array(24).fill(0.6), clipping: false, elapsedMs: 2500,
+    });
+    await p.waitForFunction(() => document.getElementById('overlay-timer').textContent === '2.5 s');
+
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('overlay-timer').textContent === '');
+    await p.close();
+  });
+
+  // Um handler que explode não pode derrubar os outros: estado, onda e texto
+  // são handlers diferentes do mesmo evento.
+  await teste('um handler com erro não impede os outros', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.evaluate(() => {
+      window.__ok = false;
+      window.runtime.EventsOn('state.changed', () => { throw new Error('proposital'); });
+      window.runtime.EventsOn('state.changed', () => { window.__ok = true; });
+    });
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => window.__ok === true);
+    // E o handler original do overlay continuou funcionando.
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'recording');
+    await p.close();
+  });
+
+  await teste('mensagem malformada do host é ignorada sem quebrar o pop-up', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.evaluate(() => {
+      window.__lunnaOverlayPost(null);
+      window.__lunnaOverlayPost({});
+      window.__lunnaOverlayPost({ type: 42 });
+      window.__lunnaOverlayPost({ type: 'evento.inexistente', payload: {} });
+    });
+    // Continua vivo e respondendo.
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'recording');
+    conferir(p.__erros.length === 0, `erros no console: ${p.__erros.join('; ')}`);
     await p.close();
   });
 

@@ -79,6 +79,54 @@ os outros jobs.
 **O que ele não prova:** que a janela abre. Isso exige WebView2 e sessão
 gráfica, e continua no checklist manual.
 
+### Testes do pop-up do atalho
+
+O pop-up é onde mora o risco crítico do projeto (R-01), e é testado em três
+camadas, cada uma cobrindo o que a outra não alcança.
+
+**1. Lógica pura, em qualquer plataforma** (`internal/adapters/overlay`):
+
+| Teste | O que prova |
+|---|---|
+| `TestNearCursorNaBordaNaoVazaDaTela` | com o cursor em qualquer canto, o pop-up entra inteiro na tela — fora dela ele seria invisível e sem como ser resgatado |
+| `TestMonitorComCoordenadaNegativa` | monitor secundário à esquerda do primário tem coordenada negativa; tratar a área como se começasse em zero jogaria o pop-up na tela errada |
+| `TestAreaMenorQueOPopupPreservaOCantoSuperiorEsquerdo` | quando o pop-up não cabe, o que sobra para fora é a parte de baixo, não o indicador de estado |
+| `TestChamadaJSEscapaOQuePodeQuebrarOScript` | **segurança**: a transcrição é texto que o usuário falou e é entregue ao documento por `Eval`. `</script>`, aspas e os invisíveis U+2028/U+2029 não sobrevivem sem escape |
+| `TestAssetServerEscutaSoNoLoopback`, `...ProibeCache` | a interface expõe o histórico: só loopback. E sem cache, senão o pop-up desenha o HTML da versão anterior depois de uma atualização |
+
+**2. A janela Win32 de verdade, no runner do Windows**
+(`window_windows_test.go`): cria a janela e lê os estilos **de volta do
+sistema** — não o valor que passamos a `CreateWindowExW`. `TestJanelaTemOsEstilosQueOR01Exigiu`
+confere os cinco, cada um com o motivo no próprio teste; perder qualquer um
+quebra o produto de um jeito que só aparece em uso real.
+
+Dois testes desta camada nasceram de falhas que **só o runner do Windows
+encontrou**, e valem registro porque nenhum lint em `GOOS=windows` os pegaria:
+
+| Teste | O que prova, e de onde veio |
+|---|---|
+| `TestDestruirNaoDeixaWMQuitNaFila` | a primeira versão do window proc chamava `PostQuitMessage` no `WM_DESTROY`, como manda o manual. A fila de mensagens é do **thread**, e o thread que `run()` travou volta ao pool do runtime do Go quando o pop-up encerra — com o `WM_QUIT` dentro. Quem pegar esse thread depois e drenar a fila recebe um encerramento que não é dele, e o candidato óbvio é o listener do atalho global, que faz `case wmQuit: return nil`: o push-to-talk morreria em silêncio. O teste trava o thread com `LockOSThread`, porque sem isso o `DestroyWindow` e o `PeekMessage` poderiam cair em threads diferentes e o teste passaria sem testar nada |
+| `TestRunComContextoCanceladoNaoMontaNada` | `run()` montava servidor HTTP, classe de janela e WebView2 antes de olhar o `ctx`. Num encerramento que corre com a inicialização isso é trabalho jogado fora — e o `Embed` do WebView2 ainda pode **bloquear**. O teste mede tempo, com o timeout num `select` em vez de deixar o teste pendurar: foi assim que o job inteiro do Windows se perdeu uma vez, por dez minutos |
+
+**3. O documento e o shim, num Chromium** (`scripts/test-ui.mjs`), com o shim
+injetado exatamente como o host Go faz.
+
+E entre eles, **o teste mais importante deste repositório**:
+
+> `o pop-up NÃO contém nada focável (restrição do R-01)`
+
+A medição do R-01 mostrou que clicar em conteúdo focável dentro do pop-up o
+ativa apesar do `MA_NOACTIVATE`, e a partir dali o ditado é colado no nosso
+próprio app em vez de no editor. A regra está escrita em comentário no
+`index.html` — mas comentário não impede ninguém de adicionar um botão de
+fechar. Este teste impede: ele varre o documento por
+`a[href], button, input, select, textarea, [tabindex], [contenteditable]` **e**
+tenta focar cada elemento por programa, para pegar um caminho que o seletor não
+preveja.
+
+Foi verificado que ele falha: adicionando um `<button>` ao pop-up, o teste
+reprova citando o HTML do culpado.
+
 ### Testes da janela principal, num Chromium de verdade
 
 `scripts/test-ui.mjs` abre `frontend/main/index.html` num Chromium headless com
