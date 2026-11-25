@@ -149,22 +149,28 @@ body.overlay {
 }
 
 /*
-  A LEVITAÇÃO, no estado ocioso.
+  A LEVITAÇÃO: a lua sobe enquanto o ciclo está acontecendo.
+
+  O VOCABULÁRIO É ESTE, e vale para as duas janelas:
+
+    parado     → nada está acontecendo
+    levitando  → a pessoa está falando, ou o motor está transcrevendo
+    pop        → terminou; e volta a ficar parado
+
+  Movimento significa atividade. Levitar no ocioso diria o contrário -- que
+  algo acontece quando não acontece nada -- e tiraria do gesto o único
+  trabalho que ele tem.
 
   Fica no CONTÊINER e não na lua: a lua já usa `transform` para a escala da
   voz, e duas regras disputando a mesma propriedade fariam uma anular a outra.
-  No contêiner o translateY compõe com a escala de dentro sem conflito.
-
-  Pausa durante a gravação -- ali quem move a lua é a VOZ, e somar levitação a
-  isso, com a onda e a pílula pulsando ao lado, seria movimento demais num
-  cartão de 440px. Remover a animação (em vez de pausá-la) devolve a lua ao
-  lugar de imediato, e isso acontece junto com a entrada do cartão, que mascara
-  o salto.
+  No contêiner o translateY compõe com a escala de dentro, então durante a fala
+  a lua sobe E pulsa com a voz ao mesmo tempo.
 
   O atraso difere do da janela principal para as duas não levitarem em
   uníssono quando estão visíveis ao mesmo tempo.
 */
-.overlay-card:not([data-state="recording"]) .overlay-arte {
+.overlay-card[data-state="recording"] .overlay-arte,
+.overlay-card[data-state="transcribing"] .overlay-arte {
   --atraso-flutuar: -1.3s;
   animation: flutuar 4s ease-in-out infinite;
   animation-delay: var(--atraso-flutuar);
@@ -178,20 +184,6 @@ body.overlay {
    diferentes com a mesma cor na mesma janela de 440px. Quem carrega o estado
    aqui e a pilula, que diz a cor E a palavra. */
 .overlay-card[data-state="error"] .marca-icone { color: var(--danger); }
-
-/* Ao TRANSCREVER a lua respira sozinha.
-   
-   Aqui o cronômetro se justifica justamente porque não há mais som chegando:
-   o motor está trabalhando e o usuário precisa saber que não travou. Durante a
-   gravação é o contrário -- há dado, e quem move a lua é a voz. */
-.overlay-card[data-state="transcribing"] .marca-icone {
-  animation: respirar 1.9s ease-in-out infinite;
-}
-
-@keyframes respirar {
-  0%, 100% { opacity: 1;   transform: scale(1); }
-  50%      { opacity: .62; transform: scale(.93); }
-}
 
 /* --- corpo --- */
 /*

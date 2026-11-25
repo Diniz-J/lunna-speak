@@ -202,9 +202,25 @@ faria as duas saírem de sincronia no primeiro ajuste de duração.
 
 | Teste | O que prova |
 |---|---|
+O vocabulário do movimento, igual nas duas janelas:
+
+| estado | a lua |
+|---|---|
+| nada acontecendo | **parada** |
+| a pessoa falando, ou o motor transcrevendo | **levitando** |
+| terminou | **pop**, e volta a parar |
+
+Movimento significa atividade. Levitar no ocioso diria o contrário — que algo
+acontece quando não acontece nada — e tiraria do gesto o único trabalho que ele
+tem. E sem o repouso o `pop` perde o contraste: ele só avisa que terminou
+porque o que vem depois é a quietude.
+
+| Teste | O que prova |
+|---|---|
 | `o cartão entra com a animação elástica ao gravar` | o pop-up **chega** em vez de surgir pronto por cima do trabalho; a classe sai sozinha, senão a gravação seguinte não animaria |
-| `a lua levita quando não está gravando` | ciclo, curva e repetição conferidos no estilo computado, não no arquivo |
-| `a levitação para durante a gravação` | ali quem move a lua é a voz; somar levitação, onda e pílula pulsando seria movimento demais num cartão de 440 px |
+| `a lua levita enquanto a pessoa fala` | ciclo, curva e repetição conferidos no estilo computado, não no arquivo |
+| `a lua continua levitando enquanto transcreve` | o motor trabalhando ainda é "algo acontecendo"; o usuário precisa saber que não travou |
+| `parado, a lua não se mexe` | no ocioso, e de volta ao ocioso depois de colar |
 | `as duas luas levitam fora de fase` | dois objetos em uníssono leem como um bloco deslizando |
 | `a lua do Início também dá o pop ao terminar` | o mesmo gesto para o mesmo evento nas duas janelas |
 

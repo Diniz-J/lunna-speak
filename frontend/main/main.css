@@ -214,42 +214,23 @@ main { flex: 1; overflow-y: auto; padding: 8px 28px 24px; }
 
 .hero > *:not(.ceu) { position: relative; }
 
-/*
-  A lua do Início LEVITA.
+.hero-lua { line-height: 0; }
 
-  É o estado ocioso desta tela: o ditado acontece pelo atalho, então quase todo
-  o tempo que esta janela passa aberta é tempo parado. A levitação é o que
-  separa "parado" de "congelado".
+/*
+  A lua do Início levita enquanto o ciclo acontece -- o mesmo vocabulário do
+  pop-up: parado é parado, levitando é acontecendo, pop é terminou.
 
   A fase difere da do pop-up (-1,3s lá) para que as duas luas nunca subam e
-  desçam juntas -- dois objetos em uníssono leem como um bloco deslizando, não
+  desçam juntas: dois objetos em uníssono leem como um bloco deslizando, não
   como dois objetos.
 */
-.hero-lua {
-  line-height: 0;
+body[data-state="recording"] .hero-lua,
+body[data-state="transcribing"] .hero-lua {
   --atraso-flutuar: 0s;
   animation: flutuar 4s ease-in-out infinite;
   animation-delay: var(--atraso-flutuar);
 }
 .hero-lua .marca-icone { width: 58px; height: 58px; filter: drop-shadow(0 0 22px var(--accent-soft)); }
-
-/* Enquanto o ciclo corre, a lua respira. Movimento e não cor: a cor do acento
-   é a identidade, e trocá-la por vermelho faria a marca sumir no único momento
-   em que o usuário está olhando para ela.
-   
-   Aqui é cronômetro e não voz, ao contrário do pop-up: esta janela não assina
-   audio.levels. Ela costuma estar atrás de tudo durante o ditado, e manter um
-   laço de animação por quadro numa janela que ninguém vê seria gastar bateria
-   para nada. */
-body[data-state="recording"] .hero-lua .marca-icone,
-body[data-state="transcribing"] .hero-lua .marca-icone {
-  animation: respirar 2.2s ease-in-out infinite;
-}
-
-@keyframes respirar {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50%      { opacity: .66; transform: scale(.94); }
-}
 
 /* O "pop" do fim: a transcrição chegou.
 

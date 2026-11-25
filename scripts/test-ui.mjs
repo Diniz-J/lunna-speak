@@ -705,9 +705,15 @@ async function main() {
     await p.close();
   });
 
-  // Levitação no estado ocioso: é o que separa "parado" de "congelado".
-  await teste('a lua levita quando não está gravando', async () => {
+  // O vocabulário do movimento: parado é parado, levitando é acontecendo, pop
+  // é terminou. Movimento significa atividade -- levitar no ocioso diria que
+  // algo acontece quando não acontece nada.
+  await teste('a lua levita enquanto a pessoa fala', async () => {
     const p = await abrirPopup(browser, base);
+    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
     const e = await p.evaluate(() => {
       const c = getComputedStyle(document.getElementById('overlay-arte'));
       return { nome: c.animationName, dur: c.animationDuration, curva: c.animationTimingFunction,
@@ -720,15 +726,32 @@ async function main() {
     await p.close();
   });
 
-  // Durante a gravação quem move a lua é a VOZ. Somar levitação a isso, com a
-  // onda e a pílula pulsando ao lado, seria movimento demais num cartão de
-  // 440px.
-  await teste('a levitação para durante a gravação', async () => {
+  // A transcrição continua sendo "algo acontecendo": o motor está trabalhando
+  // e o usuário precisa saber que não travou.
+  await teste('a lua continua levitando enquanto transcreve', async () => {
     const p = await abrirPopup(browser, base);
-    await p.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
+    await p.close();
+  });
+
+  // Parado é parado. Sem isto o pop perderia o contraste: ele só avisa que
+  // terminou porque o que vem depois é o repouso.
+  await teste('parado, a lua não se mexe', async () => {
+    const p = await abrirPopup(browser, base);
+    const nome = await p.evaluate(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName);
+    conferirIgual(nome, 'none', 'no ocioso não deveria haver animação');
+
+    // E depois de colar ela volta ao repouso.
+    await p.emitir('state.changed', { from: 'transcribing', to: 'injecting', cycleId: 'c1', mode: 'prose' });
+    await p.emitir('transcript.final', { cycleId: 'c1', text: 'subir o cluster' });
+    await p.emitir('state.changed', { from: 'injecting', to: 'idle', cycleId: 'c1', mode: 'prose' });
     await p.waitForFunction(() =>
       getComputedStyle(document.getElementById('overlay-arte')).animationName === 'none',
-      null, { timeout: 1500 });
+      null, { timeout: 2000 });
     await p.close();
   });
 
@@ -736,12 +759,21 @@ async function main() {
   // objetos. As fases das duas janelas têm de diferir.
   await teste('as duas luas levitam fora de fase', async () => {
     const pop = await abrirPopup(browser, base);
+    await pop.emitir('state.changed', { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' });
+    await pop.waitForFunction(() =>
+      getComputedStyle(document.getElementById('overlay-arte')).animationName === 'flutuar',
+      null, { timeout: 1500 });
     const atrasoPopup = await pop.evaluate(() =>
       getComputedStyle(document.getElementById('overlay-arte')).animationDelay);
     await pop.close();
 
     const jan = await abrirJanela(browser, base, null, null);
     await jan.waitForSelector('.hero-lua');
+    await jan.evaluate(() => window.__emitir('state.changed',
+      { from: 'idle', to: 'recording', cycleId: 'c1', mode: 'prose' }));
+    await jan.waitForFunction(() =>
+      getComputedStyle(document.querySelector('.hero-lua')).animationName === 'flutuar',
+      null, { timeout: 1500 });
     const atrasoJanela = await jan.evaluate(() =>
       getComputedStyle(document.querySelector('.hero-lua')).animationDelay);
     await jan.close();
