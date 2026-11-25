@@ -234,6 +234,7 @@ type Derived struct {
 	FrameDuration  time.Duration
 	MaxSegment     time.Duration
 	MinSegment     time.Duration
+	MinHold        time.Duration
 	ReleasePoll    time.Duration
 	RestoreDelay   time.Duration
 	TypeInterval   time.Duration
@@ -253,6 +254,7 @@ func (c Config) Derive() Derived {
 		FrameDuration:  time.Duration(c.Audio.FrameMillis) * time.Millisecond,
 		MaxSegment:     time.Duration(c.Audio.MaxSegmentSeconds) * time.Second,
 		MinSegment:     time.Duration(c.Audio.MinSegmentMillis) * time.Millisecond,
+		MinHold:        time.Duration(c.Hotkeys.MinHoldMillis) * time.Millisecond,
 		ReleasePoll:    time.Duration(c.Hotkeys.ReleasePollMillis) * time.Millisecond,
 		RestoreDelay:   time.Duration(c.Output.RestoreDelayMillis) * time.Millisecond,
 		TypeInterval:   time.Duration(c.Output.TypeIntervalMillis) * time.Millisecond,

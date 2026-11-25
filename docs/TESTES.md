@@ -92,6 +92,41 @@ duração já fazia, e o recorte passou a alimentá-lo.
 Os dois testes foram verificados por mutação: desligar o recorte faz o motor
 ser chamado com o silêncio inteiro, e os dois reprovam.
 
+#### O toque acidental no atalho
+
+> `toque acidental no atalho não vai ao motor` · `toque acidental não reclama`
+
+`hotkeys.minHoldMs` mede o **tempo de tecla**, não a duração do áudio. São
+coisas diferentes, e só a primeira distingue *"não quis"* de *"quis e falou
+pouco"*:
+
+| | mede | resposta |
+|---|---|---|
+| `hotkeys.minHoldMs` | tecla pressionada | cancela **em silêncio** |
+| `audio.minSegmentMs` | fala, depois do recorte | avisa "fala curta demais" |
+
+O silêncio é deliberado: no primeiro caso o usuário não quis nada, e um aviso
+vermelho a cada roçar no atalho seria ruído. Isso ficou mais visível depois das
+microinterações — antes desta mudança, roçar o atalho fazia o pop-up **entrar
+com a animação elástica e sair com mensagem de erro**.
+
+A implementação reusa `cancelCycle()`, que já descartava o áudio em silêncio
+quando o cancelamento chega durante a gravação. Nenhum caminho novo.
+
+**Dois achados da suíte:**
+
+- **11 testes quebraram de uma vez** ao ligar o piso, e estavam certos em
+  quebrar: eles fazem press→release instantâneo, que é um toque acidental pela
+  régua. O arcabouço passou a desligar o piso por padrão (como já fazia com o
+  de áudio), e o fake de atalho ganhou `EmitEm` para carimbar os instantes — um
+  press e um release a 900 ms de distância são dois carimbos, não 900 ms de
+  espera por caso de teste;
+- **duração negativa**, encontrada por mutação. A guarda de `minimo <= 0` não
+  era exercitada por teste nenhum; investigar o porquê revelou que um release
+  carimbado **antes** do press (ajuste de relógio, par fora de ordem) dá
+  duração negativa, que é menor que qualquer mínimo — e o ditado sumiria em
+  silêncio. É o pior modo de falha possível, porque não deixa mensagem.
+
 #### O filtro de alucinação
 
 > `descarta a frase inventada sobre silêncio` · `descarta só a parte inventada`

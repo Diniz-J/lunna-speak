@@ -74,6 +74,9 @@ type Orchestrator struct {
 	// recording guarda o controle da gravacao em andamento.
 	recStop chan struct{}
 	recDone chan recResult
+	// pressadoEm e o instante do press que abriu a gravacao atual, usado para
+	// medir quanto tempo a tecla ficou segurada (hotkeys.minHoldMs).
+	pressadoEm time.Time
 
 	cycleDone chan cycleResult
 	cancelCur func()
@@ -93,6 +96,37 @@ type command struct {
 	kind commandKind
 	mode domain.Mode
 	at   time.Time
+}
+
+// toqueAcidental diz se a tecla foi segurada por menos que hotkeys.minHoldMs.
+//
+// Mede o TEMPO DE TECLA, nao a duracao do audio: sao coisas diferentes, e so
+// esta consegue distinguir "nao quis" de "quis e falou pouco". Com o piso de
+// audio sozinho, rocar o atalho produzia um pop-up entrando com animacao e
+// saindo com mensagem de erro.
+//
+// Devolve false sempre que NAO DA PARA MEDIR: minimo desligado, sem press
+// registrado, instante zerado, ou duracao negativa. Na duvida o ditado segue --
+// perder uma transcricao por uma medicao incerta e pior que atender um toque
+// a toa.
+//
+// A DURACAO NEGATIVA nao e hipotese de laboratorio: os instantes vem do `At`
+// dos eventos de atalho, carimbados pelo sistema, e um ajuste de relogio ou um
+// par fora de ordem produz release antes do press. Sem a guarda, qualquer
+// negativo e menor que o minimo e o ditado seria descartado em silencio --
+// exatamente o modo de falha mais dificil de diagnosticar, porque nao deixa
+// mensagem. Encontrada por teste de mutacao: a guarda de `minimo <= 0` sozinha
+// nao era exercitada por nenhum teste, e investigar o porque revelou isto.
+func (o *Orchestrator) toqueAcidental(soltoEm time.Time) bool {
+	minimo := o.deps.Config().Derive().MinHold
+	if minimo <= 0 || o.pressadoEm.IsZero() || soltoEm.IsZero() {
+		return false
+	}
+	segurado := soltoEm.Sub(o.pressadoEm)
+	if segurado < 0 {
+		return false
+	}
+	return segurado < minimo
 }
 
 // priority define quem sobrepoe quem na fila de 1 posicao.
@@ -261,6 +295,20 @@ func (o *Orchestrator) onCommand(ctx context.Context, c command) {
 	case cmdPress:
 		o.startRecording(ctx, c.at)
 	case cmdRelease:
+		// TOQUE ACIDENTAL: a tecla mal foi encostada. Cancelar em vez de
+		// parar e transcrever -- cancelCycle ja descarta o audio em silencio
+		// quando o cancelamento chega durante a gravacao, e silencio e
+		// exatamente a resposta certa para algo que o usuario nao quis fazer.
+		//
+		// E DIFERENTE do piso de duracao do audio (audio.minSegmentMs), que
+		// avisa "fala curta demais": la o usuario QUIS ditar e nao deu para
+		// ouvir; aqui ele nao quis nada, e uma mensagem seria ruido.
+		if o.toqueAcidental(c.at) {
+			o.deps.Log.Debug("toque acidental no atalho; ciclo descartado",
+				slog.Duration("segurado", c.at.Sub(o.pressadoEm)))
+			o.cancelCycle()
+			return
+		}
 		o.stopRecording()
 	case cmdCancel:
 		o.cancelCycle()
