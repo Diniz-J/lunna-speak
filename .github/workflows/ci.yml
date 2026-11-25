@@ -168,6 +168,36 @@ jobs:
       - name: go test -tags malgo -race
         run: go test -tags malgo -race -count=1 ./internal/adapters/audio/...
 
+  # A janela principal num Chromium de verdade.
+  #
+  # O frontend e HTML/CSS/JS puros, sem build step (ADR-001), e bridge.js e a
+  # unica camada que conhece o objeto global do Wails. Foi escrito assim de
+  # proposito: com um stub da ponte, a UI roda em qualquer navegador. Entao
+  # verificar a janela nao exige Wails, nem WebView2, nem Windows.
+  #
+  # O que este job NAO cobre: aparencia (nao ha comparacao de screenshot), o
+  # comportamento dentro do WebView2, e o pop-up flutuante (bloqueado no R-01).
+  ui:
+    name: Janela principal (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Versao fixada: um Playwright que se atualiza sozinho transformaria uma
+      # quebra de CI em adivinhacao sobre o que mudou.
+      - name: instalar playwright
+        run: npm install --no-save playwright@1.49.1
+
+      - name: instalar o chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: testes da janela principal
+        run: node scripts/test-ui.mjs
+
   # Verificacoes de higiene que nao dependem de toolchain Go.
   tidy:
     name: go.mod arrumado

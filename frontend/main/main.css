@@ -19,3 +19,114 @@
 .tabs button[aria-selected="true"] { color: var(--fg); border-color: #23262d; }
 
 main { padding: 0 16px 16px; }
+
+/* --- listas (histórico, dicionário, modelos) --- */
+.lista { display: flex; flex-direction: column; gap: 8px; }
+
+.item {
+  border: 1px solid #23262d;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.item .texto { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.item .meta {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.item .acoes { display: flex; gap: 10px; align-items: center; }
+.item[data-status="corrupt"] { border-color: var(--danger); }
+
+.vazio, .erro { color: var(--muted); font-size: 13px; }
+.erro { color: var(--danger); }
+
+/* --- botões em forma de link, para ações dentro de uma lista --- */
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  padding: 0;
+}
+button.link.perigo { color: var(--danger); }
+button.link:hover { text-decoration: underline; }
+
+/* --- filtros e formulários --- */
+.barra-filtro { display: flex; gap: 8px; margin-bottom: 12px; }
+.barra-filtro input { flex: 1; }
+
+input, select, button[type="submit"] {
+  background: #15181e;
+  color: var(--fg);
+  border: 1px solid #23262d;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+}
+input[type="checkbox"] { width: auto; }
+button[type="submit"], .acoes-form button { cursor: pointer; }
+.acoes-form button:not(.link) { border-color: var(--accent); color: var(--accent); }
+
+/* Largura maxima no formulario: sem ela, numa janela larga o rotulo fica num
+   extremo e o campo no outro, e o olho perde a associacao entre os dois. */
+#settings-form { max-width: 720px; }
+
+fieldset {
+  border: 1px solid #23262d;
+  border-radius: var(--radius);
+  margin: 0 0 12px;
+  padding: 8px 12px 12px;
+}
+legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+
+.linha {
+  display: grid;
+  grid-template-columns: 1fr 180px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 0;
+  font-size: 13px;
+}
+.linha-bool {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.acoes-form { display: flex; gap: 12px; align-items: center; margin-top: 4px; }
+
+.progresso { width: 100%; height: 4px; margin-top: 8px; }
+
+/* --- diagnóstico --- */
+.diag {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  font-size: 12px;
+  margin: 0;
+}
+.diag dt { color: var(--muted); }
+.diag dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+
+/* --- rodapé --- */
+.rodape {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 16px;
+  border-top: 1px solid #23262d;
+  font-size: 12px;
+}
+#status-bar { margin-right: auto; }
+#status-bar[data-tipo="erro"] { color: var(--danger); }
+#status-bar[data-tipo="ok"]   { color: var(--ok); }
+#status-bar[data-tipo="info"] { color: var(--muted); }
+.versao { color: var(--muted); }

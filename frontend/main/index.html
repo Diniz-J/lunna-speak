@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="main.css">
 </head>
-<body>
+<body class="janela">
   <!--
     Esqueleto da janela principal. As seções abaixo correspondem 1:1 aos
     métodos de uibridge.API; nenhuma delas tem lógica ainda.
@@ -27,19 +27,27 @@
   </nav>
 
   <main>
+    <!-- Cada secao e preenchida por um renderizador em main.js, a partir dos
+         metodos de uibridge.API indicados. -->
     <!-- ListHistory / DeleteHistory / PasteAgain -->
-    <section id="tab-history" role="tabpanel"></section>
+    <section id="tab-history" role="tabpanel" aria-label="Histórico"></section>
     <!-- GetConfig / SetConfig / ListDevices / TestHotkey -->
-    <section id="tab-settings" role="tabpanel" hidden></section>
+    <section id="tab-settings" role="tabpanel" aria-label="Configurações" hidden></section>
     <!-- ListTerms / UpsertTerm / DeleteTerm -->
-    <section id="tab-dictionary" role="tabpanel" hidden></section>
+    <section id="tab-dictionary" role="tabpanel" aria-label="Dicionário" hidden></section>
     <!-- ListModels / DownloadModel / SelectModel / RemoveModel -->
-    <section id="tab-models" role="tabpanel" hidden></section>
+    <section id="tab-models" role="tabpanel" aria-label="Modelos" hidden></section>
     <!-- Diagnostics -->
-    <section id="tab-diagnostics" role="tabpanel" hidden></section>
+    <section id="tab-diagnostics" role="tabpanel" aria-label="Diagnóstico" hidden></section>
   </main>
 
-  <script type="module" src="../shared/bridge.js"></script>
+  <!-- Barra de status: o unico lugar onde mensagem de erro aparece. O texto
+       vem do backend ja em pt-BR (ver frontend/README.md, regra 5). -->
+  <footer class="rodape">
+    <output id="status-bar" role="status" aria-live="polite" hidden></output>
+    <span id="app-version" class="versao"></span>
+  </footer>
+
   <script type="module" src="main.js"></script>
 </body>
 </html>

@@ -24,6 +24,7 @@ verificações manuais — e ela está aqui, não na cabeça de ninguém.
 | `hotkey/win32` | `ParseCombo` e `Describe` | o parser é puro: roda em Linux e cobre o que o usuário digita errado |
 | `audio/wasapi` | `DownmixToMono`, `ResampleLinear` | conversões puras, fora da tag `malgo`; o adaptador completo tem testes próprios sob a tag — ver abaixo |
 | `whisper` | `EncodeWAV` (cabeçalho, clamp), `parseResponse`, e o cliente HTTP contra `httptest` | o formato do WAV e o JSON do servidor são contratos externos |
+| `app` (`Service`) | `GetConfig`/`SetConfig` com patch parcial, `TestHotkey`, `SelectModel` | é a superfície que a UI inteira consome |
 | `models` | catálogo, `Verify` com hash certo/errado, `States`, recusa de modelo sem hash, e o **download com retomada** contra `httptest` | integridade de 500 MB não se confere "no olho" |
 | `storage/memory` + `storage/sqlite` | round-trip, busca com curingas escapados, ordem/paginação, retenção, `Upsert` sem distinção de caixa, determinismo do `initial_prompt` | os **dois** repositórios precisam produzir o mesmo `initial_prompt` |
 | `postproc/dictionary` | ordem das variantes por tamanho, fronteira de palavra, caixa | se a ordem inverter, `cube` come o início de `cube cuttle` |
@@ -52,6 +53,33 @@ sem arquivo de banco:
 | `TestModoPromptLigaPeloAppEmFoco` | `WindowsTerminal.exe` em foco ⇒ modo prompt |
 | `TestNiveisDeAudioSaoPublicados` | 24 bandas chegam à UI |
 | `TestTransicoesSaoPublicadasNaOrdem` | `recording → transcribing → injecting → idle` |
+
+### Testes da janela principal, num Chromium de verdade
+
+`scripts/test-ui.mjs` abre `frontend/main/index.html` num Chromium headless com
+um **backend falso** instalado em `window.go.app.Service`, e dirige a interface
+como um usuário faria. Nenhum Wails, nenhum WebView2, nenhum Windows.
+
+Isso só é possível por uma decisão tomada antes: `bridge.js` é a única camada
+do frontend que conhece o objeto global do Wails. A regra existia no
+`frontend/README.md` desde o esqueleto; aqui ela paga.
+
+| Teste | O que prova |
+|---|---|
+| `transcrição com < e & entra como texto, não como HTML` | **o mais importante num frontend sem framework**: o texto ditado pelo usuário nunca é interpretado como marcação |
+| `Salvar envia só o campo alterado, como patch aninhado` | o formulário manda `{hotkeys:{dictate:…}}`, não a config inteira — mandar tudo sobrescreveria o que outra janela mudou |
+| `Salvar sem mudar nada não chama o backend` | nenhuma escrita em disco por um clique sem efeito |
+| `"testar" manda o combo ao TestHotkey e mostra conflito` | o usuário descobre que o atalho está tomado **antes** de salvar |
+| `as abas trocam e cada uma busca seus dados` | cada aba chama o método de `uibridge.API` que lhe corresponde |
+| `model.progress preenche a barra do modelo certo` | o evento atualiza só a barra, sem recriar a lista 4× por segundo |
+| `transcript.final recarrega o histórico quando a aba está visível` / `…não recarrega o histórico oculto` | nenhuma consulta ao banco por ditado quando ninguém está vendo |
+| `protocolo incompatível para a UI com erro` | divergência de `protocolVersion` **para** a UI em vez de desenhar telas que ela não entende (regra 3 do `frontend/README.md`) |
+| `falha no ListHistory mostra o erro em vez de tela vazia` | erro do backend vira mensagem, não tela em branco |
+| `erro de validação do backend aparece na barra de status` | o texto exibido é o que o backend mandou, em pt-BR (regra 5) |
+
+**Não há comparação de screenshot.** Um teste de pixel quebraria a cada ajuste
+de CSS sem apontar defeito real; o que vale verificar aqui é comportamento. A
+aparência continua sendo item de conferência manual.
 
 ### Testes da captura de áudio, com o backend nulo do miniaudio
 

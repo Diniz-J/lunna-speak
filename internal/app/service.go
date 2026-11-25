@@ -1,7 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/Diniz-J/lunna-speak/internal/config"
@@ -26,6 +29,9 @@ type Service struct {
 	dict    ports.DictionaryRepository
 	inject  ports.TextInjector
 	events  ports.EventSink
+	// hotkeys serve apenas ao TestHotkey. Nulo em modo headless, e nesse caso
+	// o teste responde ErrNotImplemented em vez de mentir que nao ha conflito.
+	hotkeys ports.HotkeyListener
 
 	version string
 	commit  string
@@ -47,6 +53,7 @@ type ServiceDeps struct {
 	Dictionary   ports.DictionaryRepository
 	Injector     ports.TextInjector
 	Events       ports.EventSink
+	Hotkeys      ports.HotkeyListener
 	Version      string
 	Commit       string
 	DataDir      string
@@ -58,7 +65,7 @@ func NewService(d ServiceDeps) *Service {
 	return &Service{
 		orq: d.Orchestrator, store: d.Store, models: d.Models, engine: d.Engine,
 		devices: d.Devices, history: d.History, dict: d.Dictionary, inject: d.Injector,
-		events: d.Events, version: d.Version, commit: d.Commit,
+		events: d.Events, hotkeys: d.Hotkeys, version: d.Version, commit: d.Commit,
 		dataDir: d.DataDir, dbPath: d.DatabasePath,
 	}
 }
@@ -94,20 +101,126 @@ func (s *Service) SetMode(mode string) error {
 
 // GetConfig implementa uibridge.API.
 //
-// TODO(impl): serializar config.Config em map[string]any (json.Marshal +
-// Unmarshal) para que o frontend receba exatamente o esquema documentado.
+// Serializa via JSON de proposito, em vez de montar o mapa campo por campo: as
+// tags `json` de config.Config ja SAO o esquema que docs/CONFIG.md documenta.
+// Montar a mao criaria uma segunda definicao do esquema, que sairia de sincronia
+// no primeiro campo novo.
 func (s *Service) GetConfig() (map[string]any, error) {
-	return nil, domain.Wrap("Service.GetConfig", "nao implementado", domain.ErrNotImplemented)
+	b, err := json.Marshal(s.store.Current())
+	if err != nil {
+		return nil, domain.Wrap("Service.GetConfig", "nao foi possivel serializar a configuracao", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, domain.Wrap("Service.GetConfig", "configuracao ilegivel", err)
+	}
+	return out, nil
 }
 
 // SetConfig implementa uibridge.API.
 //
-// TODO(impl): aplicar o patch sobre a config atual, validar, salvar e decidir
-// o que exige reinicio: troca de modelo, GPU, threads e binario do whisper
-// reiniciam o motor em background; atalhos sao re-registrados; o resto vale no
-// proximo ciclo. Emitir uibridge.EventConfigChanged ao final.
+// Patch PARCIAL: a UI manda so o que mudou. A aplicacao e por mesclagem
+// profunda sobre o JSON da config atual, e nao por json.Unmarshal direto no
+// struct -- com Unmarshal, um objeto presente no patch zeraria os campos
+// irmaos que ele nao menciona, e salvar a aba de audio apagaria a de atalhos.
+//
+// Valida ANTES de salvar: configuracao invalida nunca chega ao disco, e a UI
+// recebe a lista de problemas em uma unica resposta.
 func (s *Service) SetConfig(patch map[string]any) error {
-	return domain.Wrap("Service.SetConfig", "nao implementado", domain.ErrNotImplemented)
+	if len(patch) == 0 {
+		return nil
+	}
+
+	atual := s.store.Current()
+	base, err := json.Marshal(atual)
+	if err != nil {
+		return domain.Wrap("Service.SetConfig", "nao foi possivel ler a configuracao atual", err)
+	}
+	var mapa map[string]any
+	if err := json.Unmarshal(base, &mapa); err != nil {
+		return domain.Wrap("Service.SetConfig", "configuracao atual ilegivel", err)
+	}
+	mesclarProfundo(mapa, patch)
+
+	fundido, err := json.Marshal(mapa)
+	if err != nil {
+		return domain.Wrap("Service.SetConfig", "patch invalido", err)
+	}
+	// DisallowUnknownFields: um campo com nome errado vindo da UI e erro de
+	// programacao, e falhar aqui e melhor que aceitar silenciosamente uma
+	// configuracao que nao faz nada.
+	dec := json.NewDecoder(bytes.NewReader(fundido))
+	dec.DisallowUnknownFields()
+	var nova config.Config
+	if err := dec.Decode(&nova); err != nil {
+		return domain.Wrap("Service.SetConfig", "campo desconhecido ou de tipo errado: "+err.Error(),
+			domain.ErrInvalidConfig)
+	}
+	if err := nova.Validate(); err != nil {
+		return err
+	}
+	if err := s.store.Save(nova); err != nil {
+		return err
+	}
+
+	// O que exige reinicio do motor. Mudar a lista de modelos ou o binario sem
+	// reiniciar deixaria a UI dizendo uma coisa e o processo servindo outra.
+	if precisaReiniciarMotor(atual, nova) && s.engine != nil {
+		go s.reiniciarMotor(nova)
+	}
+
+	s.events.Publish(uibridge.EventConfigChanged, map[string]any{"savedAt": time.Now().Format(time.RFC3339)})
+	return nil
+}
+
+// mesclarProfundo aplica patch sobre base, descendo em objetos.
+//
+// Uma lista no patch SUBSTITUI a lista correspondente, nao se soma a ela: para
+// "extraArgs" ou a lista de variantes de um termo, somar seria impossivel de
+// desfazer pela UI -- nao haveria como remover um item.
+func mesclarProfundo(base, patch map[string]any) {
+	for k, v := range patch {
+		novoObj, vEhObj := v.(map[string]any)
+		baseObj, bEhObj := base[k].(map[string]any)
+		if vEhObj && bEhObj {
+			mesclarProfundo(baseObj, novoObj)
+			continue
+		}
+		base[k] = v
+	}
+}
+
+// precisaReiniciarMotor compara o que o whisper-server le na linha de comando.
+// Fora destes campos, a mudanca vale no proximo ciclo sem reiniciar nada.
+func precisaReiniciarMotor(antes, depois config.Config) bool {
+	return antes.Model.Active != depois.Model.Active ||
+		antes.Model.Language != depois.Model.Language ||
+		antes.Whisper.BinaryPath != depois.Whisper.BinaryPath ||
+		antes.Whisper.GPU != depois.Whisper.GPU ||
+		antes.Whisper.Threads != depois.Whisper.Threads ||
+		antes.Whisper.BeamSize != depois.Whisper.BeamSize ||
+		!slices.Equal(antes.Whisper.ExtraArgs, depois.Whisper.ExtraArgs)
+}
+
+// reiniciarMotor troca o modelo em background e publica o resultado.
+//
+// Em background porque SwitchModel reinicia um processo que carrega um modelo
+// de centenas de megabytes: bloquear o SetConfig deixaria a UI congelada por
+// segundos depois de clicar em Salvar.
+func (s *Service) reiniciarMotor(cfg config.Config) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	err := s.engine.SwitchModel(ctx, domain.ModelID(cfg.Model.Active))
+	st := s.engine.Status()
+	ev := uibridge.EngineStatus{
+		Running: st.Running, ModelID: st.ModelID, Endpoint: st.Endpoint,
+		Restarts: st.Restarts, LastError: st.LastError,
+	}
+	if err != nil && ev.LastError == "" {
+		ev.LastError = domain.Hint(err)
+	}
+	s.events.Publish(uibridge.EventEngineStatus, ev)
 }
 
 // ListDevices implementa uibridge.API.
@@ -131,14 +244,43 @@ func (s *Service) ListDevices() ([]uibridge.DeviceDTO, error) {
 
 // TestHotkey implementa uibridge.API.
 //
-// TODO(impl): registrar o combo temporariamente no listener e desfazer, para
-// que a UI mostre "ja em uso por outro programa" antes de salvar.
+// Registra o combo DE VERDADE numa acao de teste e desfaz em seguida: e o
+// unico jeito de saber se outro programa o tomou, porque o Windows so informa
+// isso no proprio RegisterHotKey. Sem este teste o usuario salvaria o atalho,
+// nada funcionaria, e nenhuma mensagem explicaria por que.
 func (s *Service) TestHotkey(combo string) error {
 	if err := config.ValidateCombo(combo); err != nil {
 		return domain.Wrap("Service.TestHotkey", err.Error(), domain.ErrInvalidConfig)
 	}
-	return domain.Wrap("Service.TestHotkey", "teste de conflito nao implementado", domain.ErrNotImplemented)
+	if s.hotkeys == nil {
+		return domain.Wrap("Service.TestHotkey",
+			"o teste de atalho exige o adaptador de atalhos", domain.ErrNotImplemented)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// Acao propria para o teste, nao ActionDictate: registrar sobre a acao real
+	// derrubaria o atalho em uso durante o teste, e um teste que falhasse no
+	// meio deixaria o usuario sem ditado.
+	b := ports.Binding{Action: hotkeyTesteAction, Combo: combo}
+	if err := s.hotkeys.Register(ctx, b); err != nil {
+		return err
+	}
+	// O ctx do unregister e proprio: se o de cima expirou, desregistrar
+	// continua sendo obrigatorio -- senao o combo fica preso nesta acao de
+	// teste e o proximo Register dele falharia por conflito consigo mesmo.
+	ctxLimpeza, cancelLimpeza := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelLimpeza()
+	if err := s.hotkeys.Unregister(ctxLimpeza, hotkeyTesteAction); err != nil {
+		return domain.Wrap("Service.TestHotkey",
+			"o atalho de teste nao pode ser liberado; reinicie o aplicativo", err)
+	}
+	return nil
 }
+
+// hotkeyTesteAction e a acao usada apenas por TestHotkey.
+const hotkeyTesteAction ports.HotkeyAction = "__teste_de_atalho"
 
 // ListModels implementa uibridge.API.
 func (s *Service) ListModels() ([]uibridge.ModelDTO, error) {
@@ -185,10 +327,71 @@ func (s *Service) DownloadModel(id string) error {
 
 // SelectModel implementa uibridge.API.
 //
-// TODO(impl): garantir o modelo (Ensure), salvar na config e pedir
-// engine.SwitchModel em background, publicando EventEngineStatus.
+// Retorna em milissegundos (contrato da API) e faz o trabalho pesado em
+// background: Ensure pode baixar 1,5 GB, e SwitchModel reinicia o motor.
+//
+// A ORDEM e o ponto: garante o arquivo ANTES de salvar na config. Salvar
+// primeiro deixaria a configuracao apontando para um modelo que talvez nao
+// baixe, e o app subiria quebrado no proximo boot.
 func (s *Service) SelectModel(id string) error {
-	return domain.Wrap("Service.SelectModel", "nao implementado", domain.ErrNotImplemented)
+	if _, ok := s.modeloNoCatalogo(id); !ok {
+		return domain.Wrap("Service.SelectModel",
+			"modelo fora do catalogo: "+id, domain.ErrModelUnknown)
+	}
+	if s.store.Current().Model.Active == id {
+		return nil // ja e o ativo: nada a fazer, e reiniciar o motor seria gratuito
+	}
+
+	go func() {
+		ctx := context.Background()
+		if _, err := s.models.Ensure(ctx, domain.ModelID(id), func(p domain.DownloadProgress) {
+			s.events.Publish(uibridge.EventModelProgress, uibridge.ModelProgress{
+				ModelID: string(p.ID), BytesDone: p.BytesDone,
+				BytesTotal: p.BytesTotal, Verifying: p.Verifying,
+			})
+		}); err != nil {
+			s.events.Publish(uibridge.EventModelProgress, uibridge.ModelProgress{
+				ModelID: id, Error: primeiroTexto(domain.Hint(err), err.Error()),
+			})
+			return
+		}
+		s.events.Publish(uibridge.EventModelProgress, uibridge.ModelProgress{ModelID: id, Done: true})
+
+		cfg := s.store.Current()
+		cfg.Model.Active = id
+		if err := s.store.Save(cfg); err != nil {
+			s.events.Publish(uibridge.EventSessionError, uibridge.SessionError{
+				Code: "config_invalid", Message: "o modelo baixou, mas a configuracao nao pode ser salva",
+				Detail: primeiroTexto(domain.Hint(err), err.Error()),
+			})
+			return
+		}
+		if s.engine != nil {
+			s.reiniciarMotor(cfg)
+		}
+		s.events.Publish(uibridge.EventConfigChanged, map[string]any{"savedAt": time.Now().Format(time.RFC3339)})
+	}()
+	return nil
+}
+
+func (s *Service) modeloNoCatalogo(id string) (domain.ModelInfo, bool) {
+	for _, info := range s.models.Catalog() {
+		if string(info.ID) == id {
+			return info, true
+		}
+	}
+	return domain.ModelInfo{}, false
+}
+
+// primeiroTexto devolve o primeiro valor nao vazio. Serve para preferir o Hint
+// em pt-BR ao texto tecnico do erro, sem perder a mensagem quando nao ha Hint.
+func primeiroTexto(vs ...string) string {
+	for _, v := range vs {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // RemoveModel implementa uibridge.API.
