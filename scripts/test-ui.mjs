@@ -276,6 +276,82 @@ async function main() {
     await p.close();
   });
 
+  const barraVisivel = (p) => p.locator('#status-bar').isVisible();
+  const textoDaBarra = (p) => p.locator('#status-bar').textContent();
+
+  await teste('aviso de sucesso some sozinho do rodapé', async () => {
+    const p = await abrirJanela(browser, base);
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    await p.clock.install();
+    await p.fill('#cfg-hotkeys-dictate', 'ctrl+shift+d');
+    await p.locator('#settings-save').click();
+    await p.waitForSelector('#status-bar[data-tipo="ok"]');
+
+    await p.clock.runFor(4000);
+    conferirIgual(await barraVisivel(p), true, 'ainda visível aos 4 s');
+    await p.clock.runFor(2000);
+    conferirIgual(await barraVisivel(p), false, 'visível depois de 6 s');
+    await p.close();
+  });
+
+  await teste('aviso de erro fica até trocar de aba', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.falhas.SetConfig = 'configuracao invalida';
+    });
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    await p.clock.install();
+    await p.fill('#cfg-hotkeys-dictate', 'ctrl+xyz');
+    await p.locator('#settings-save').click();
+    await p.waitForSelector('#status-bar[data-tipo="erro"]');
+
+    await p.clock.runFor(60000);
+    conferirIgual(await barraVisivel(p), true, 'o erro não some sozinho');
+    await p.locator('.tabs button[data-tab="history"]').click();
+    conferirIgual(await barraVisivel(p), false, 'visível em outra aba');
+    await p.close();
+  });
+
+  const pedirTroca = async () => {
+    const p = await abrirJanela(browser, base);
+    await p.locator('.tabs button[data-tab="models"]').click();
+    await p.waitForSelector('[data-id="ggml-large-v3-turbo"] button');
+    await p.clock.install();
+    await p.locator('[data-id="ggml-large-v3-turbo"] .btn').click();
+    await p.waitForSelector('#status-bar:not([hidden])');
+    return p;
+  };
+  const motor = (p, estado) => p.evaluate((e) => window.__emitir('engine.status', e), estado);
+
+  await teste('o aviso de troca de modelo fica até o motor subir', async () => {
+    const p = await pedirTroca();
+    await p.clock.runFor(60000);
+    // O motor antigo ainda respondendo não encerra a troca.
+    await motor(p, { running: true, modelId: 'ggml-small' });
+    conferir((await textoDaBarra(p)).includes('baixando'), `barra: ${await textoDaBarra(p)}`);
+    await p.locator('.tabs button[data-tab="history"]').click();
+    conferirIgual(await barraVisivel(p), true, 'trocar de aba não esconde o andamento');
+
+    await motor(p, { running: true, modelId: 'ggml-large-v3-turbo' });
+    conferirIgual(await textoDaBarra(p), 'modelo trocado', 'barra');
+    await p.clock.runFor(6000);
+    conferirIgual(await barraVisivel(p), false, 'visível depois de trocado');
+
+    // Um status posterior não ressuscita o aviso.
+    await motor(p, { running: true, modelId: 'ggml-large-v3-turbo' });
+    conferirIgual(await barraVisivel(p), false, 'aviso repetido');
+    await p.close();
+  });
+
+  await teste('falha do motor na troca aparece como erro', async () => {
+    const p = await pedirTroca();
+    await motor(p, { running: false, modelId: '', lastError: 'o motor nao subiu' });
+    conferirIgual(await textoDaBarra(p), 'o motor nao subiu', 'barra');
+    conferirIgual(await p.getAttribute('#status-bar', 'data-tipo'), 'erro', 'tipo');
+    await p.close();
+  });
+
   await teste('o modelo em uso não oferece remover, e o ausente oferece baixar', async () => {
     const p = await abrirJanela(browser, base);
     await p.locator('.tabs button[data-tab="models"]').click();
