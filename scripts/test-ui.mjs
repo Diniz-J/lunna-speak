@@ -200,6 +200,28 @@ async function main() {
     await p.close();
   });
 
+  await teste('"testar" distingue o atalho do próprio app de um atalho livre', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.atalhoAtivo = 'ctrl+alt+space';
+    });
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    const testar = p.locator('[data-test-hotkey="hotkeys.dictate"]');
+
+    await testar.click();
+    await p.waitForSelector('#status-bar[data-tipo="ok"]');
+    let msg = await p.locator('#status-bar').textContent();
+    conferir(msg.includes('já está ativo no app'), `atalho do app: ${msg}`);
+
+    await p.fill('#cfg-hotkeys-dictate', 'ctrl+shift+d');
+    await testar.click();
+    await p.waitForFunction(
+      () => document.getElementById('status-bar').textContent.includes('está livre'));
+    msg = await p.locator('#status-bar').textContent();
+    conferir(!msg.includes('ativo'), `atalho livre: ${msg}`);
+    await p.close();
+  });
+
   // Testar o atalho antes de salvar é o que evita o usuário gravar um combo
   // que outro programa já tem.
   await teste('"testar" manda o combo ao TestHotkey e mostra conflito', async () => {

@@ -124,6 +124,29 @@ func TestReRegistrarAMesmaAcaoSubstitui(t *testing.T) {
 	}
 }
 
+// O Windows recusa o mesmo combo para duas acoes, com o mesmo codigo que usa
+// para "outro programa". O adaptador tem de distinguir.
+func TestComboDeOutraAcaoDoProprioListener(t *testing.T) {
+	l := New(15)
+	rodando(t, l)
+	ctx := context.Background()
+
+	registrar(t, l, ports.ActionDictate, comboDeTeste)
+	err := l.Register(ctx, ports.Binding{Action: ports.ActionCancel, Combo: comboDeTeste})
+	if !errors.Is(err, domain.ErrHotkeyOwn) {
+		t.Fatalf("quer ErrHotkeyOwn, got %v", err)
+	}
+
+	// A recusa nao pode derrubar o atalho que ja estava ativo: outro listener
+	// continua sem conseguir o combo.
+	outro := New(15)
+	rodando(t, outro)
+	err = outro.Register(ctx, ports.Binding{Action: ports.ActionDictate, Combo: comboDeTeste})
+	if !errors.Is(err, domain.ErrHotkeyConflict) {
+		t.Errorf("o atalho original se perdeu: %v", err)
+	}
+}
+
 // Combo invalido falha ANTES de chegar ao Win32: erro de digitacao na
 // configuracao aparece na hora, com ErrInvalidConfig.
 func TestComboInvalidoNaoChegaAoWin32(t *testing.T) {

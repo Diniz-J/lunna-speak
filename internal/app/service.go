@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -29,8 +30,9 @@ type Service struct {
 	dict    ports.DictionaryRepository
 	inject  ports.TextInjector
 	events  ports.EventSink
-	// hotkeys serve apenas ao TestHotkey. Nulo em modo headless, e nesse caso
-	// o teste responde ErrNotImplemented em vez de mentir que nao ha conflito.
+	// hotkeys serve ao TestHotkey e a troca de atalho no SetConfig. Nulo, o
+	// teste responde ErrNotImplemented em vez de mentir que nao ha conflito, e
+	// o atalho novo so vale na proxima abertura.
 	hotkeys ports.HotkeyListener
 
 	// caches sao os pos-processadores que mantem copia do dicionario em
@@ -194,7 +196,25 @@ func (s *Service) SetConfig(patch map[string]any) error {
 	if err := nova.Validate(); err != nil {
 		return err
 	}
+	// Os atalhos sao aplicados ANTES de gravar: um combo ocupado nao pode ficar
+	// salvo, senao a proxima abertura subiria sem atalho nenhum.
+	trocar := s.hotkeys != nil && atual.Hotkeys != nova.Hotkeys
+	if trocar {
+		if err := s.trocarAtalhos(atual.Hotkeys, nova.Hotkeys); err != nil {
+			if voltar := s.trocarAtalhos(nova.Hotkeys, atual.Hotkeys); voltar != nil {
+				return domain.Wrap("Service.SetConfig",
+					"o atalho novo falhou e o anterior nao pode ser reativado",
+					errors.Join(err, voltar))
+			}
+			return err
+		}
+	}
 	if err := s.store.Save(nova); err != nil {
+		if trocar {
+			if voltar := s.trocarAtalhos(nova.Hotkeys, atual.Hotkeys); voltar != nil {
+				return errors.Join(err, voltar)
+			}
+		}
 		return err
 	}
 
@@ -206,6 +226,64 @@ func (s *Service) SetConfig(patch map[string]any) error {
 
 	s.events.Publish(uibridge.EventConfigChanged, map[string]any{"savedAt": time.Now().Format(time.RFC3339)})
 	return nil
+}
+
+// HotkeyBindings traduz a config nos atalhos a registrar. Combo vazio fica de
+// fora: significa acao desativada.
+func HotkeyBindings(h config.Hotkeys) []ports.Binding {
+	var out []ports.Binding
+	for _, b := range []ports.Binding{
+		{Action: ports.ActionDictate, Combo: h.Dictate},
+		{Action: ports.ActionCancel, Combo: h.Cancel},
+		{Action: ports.ActionTogglePromptMode, Combo: h.TogglePromptMode},
+	} {
+		if b.Combo != "" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// trocarAtalhos leva o registro de `de` para `para`, mexendo so nas acoes cujo
+// combo mudou.
+func (s *Service) trocarAtalhos(de, para config.Hotkeys) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	antigos := map[ports.HotkeyAction]string{}
+	for _, b := range HotkeyBindings(de) {
+		antigos[b.Action] = b.Combo
+	}
+	novos := map[ports.HotkeyAction]string{}
+	for _, b := range HotkeyBindings(para) {
+		novos[b.Action] = b.Combo
+	}
+	acoes := []ports.HotkeyAction{
+		ports.ActionDictate, ports.ActionCancel, ports.ActionTogglePromptMode,
+	}
+
+	// Primeiro solta todas as que mudam: sem isso, trocar dois atalhos entre si
+	// esbarraria no proprio app.
+	for _, a := range acoes {
+		if antigos[a] == novos[a] {
+			continue
+		}
+		if err := s.hotkeys.Unregister(ctx, a); err != nil {
+			return err
+		}
+	}
+	// Tenta todas mesmo apos uma falha: na volta ao estado anterior, um atalho
+	// que ja estava ocupado nao pode impedir os outros.
+	var falhas []error
+	for _, a := range acoes {
+		if antigos[a] == novos[a] || novos[a] == "" {
+			continue
+		}
+		if err := s.hotkeys.Register(ctx, ports.Binding{Action: a, Combo: novos[a]}); err != nil {
+			falhas = append(falhas, err)
+		}
+	}
+	return errors.Join(falhas...)
 }
 
 // mesclarProfundo aplica patch sobre base, descendo em objetos.
@@ -283,12 +361,14 @@ func (s *Service) ListDevices() ([]uibridge.DeviceDTO, error) {
 // unico jeito de saber se outro programa o tomou, porque o Windows so informa
 // isso no proprio RegisterHotKey. Sem este teste o usuario salvaria o atalho,
 // nada funcionaria, e nenhuma mensagem explicaria por que.
-func (s *Service) TestHotkey(combo string) error {
+//
+// `ativo` verdadeiro quer dizer que o combo ja e um atalho do proprio app.
+func (s *Service) TestHotkey(combo string) (ativo bool, err error) {
 	if err := config.ValidateCombo(combo); err != nil {
-		return domain.Wrap("Service.TestHotkey", err.Error(), domain.ErrInvalidConfig)
+		return false, domain.Wrap("Service.TestHotkey", err.Error(), domain.ErrInvalidConfig)
 	}
 	if s.hotkeys == nil {
-		return domain.Wrap("Service.TestHotkey",
+		return false, domain.Wrap("Service.TestHotkey",
 			"o teste de atalho exige o adaptador de atalhos", domain.ErrNotImplemented)
 	}
 
@@ -300,7 +380,10 @@ func (s *Service) TestHotkey(combo string) error {
 	// meio deixaria o usuario sem ditado.
 	b := ports.Binding{Action: hotkeyTesteAction, Combo: combo}
 	if err := s.hotkeys.Register(ctx, b); err != nil {
-		return err
+		if errors.Is(err, domain.ErrHotkeyOwn) {
+			return true, nil
+		}
+		return false, err
 	}
 	// O ctx do unregister e proprio: se o de cima expirou, desregistrar
 	// continua sendo obrigatorio -- senao o combo fica preso nesta acao de
@@ -308,10 +391,10 @@ func (s *Service) TestHotkey(combo string) error {
 	ctxLimpeza, cancelLimpeza := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelLimpeza()
 	if err := s.hotkeys.Unregister(ctxLimpeza, hotkeyTesteAction); err != nil {
-		return domain.Wrap("Service.TestHotkey",
+		return false, domain.Wrap("Service.TestHotkey",
 			"o atalho de teste nao pode ser liberado; reinicie o aplicativo", err)
 	}
-	return nil
+	return false, nil
 }
 
 // hotkeyTesteAction e a acao usada apenas por TestHotkey.
