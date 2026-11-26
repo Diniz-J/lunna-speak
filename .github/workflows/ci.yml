@@ -21,6 +21,10 @@ jobs:
   windows:
     name: Windows (build, vet, lint, testes)
     runs-on: windows-latest
+    # Liga os testes que enviam teclas e usam o clipboard: no runner nao ha
+    # ninguem para atrapalhar.
+    env:
+      LUNNA_TEST_INPUT: "1"
     steps:
       - uses: actions/checkout@v4
 

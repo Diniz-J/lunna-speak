@@ -807,9 +807,13 @@ precisa de sessão interativa:
 
 Dois cuidados deliberados nesses testes:
 
-- **Eles devolvem a máquina como estavam.** O teste de clipboard tira um
-  snapshot antes e restaura no fim — o mesmo fluxo da produção. Rodar
-  `go test ./...` numa máquina de trabalho não deixa o clipboard trocado.
+- **Teclas e clipboard só sob pedido.** Os testes que chamam `SendInput` ou
+  alteram o clipboard são pulados sem `LUNNA_TEST_INPUT=1`; o CI e o release
+  ligam a variável. Sem isso, um `go test ./...` digitava `a🎙b` na janela em
+  foco de quem estava trabalhando.
+- **Eles tentam devolver o clipboard.** O teste tira um snapshot antes e
+  restaura no fim — o mesmo fluxo da produção, limitado aos formatos que o
+  snapshot sabe restaurar.
 - **Usam `F24`/`F23` como atalho.** Nenhum programa comum registra essas
   teclas; um teste não deve disputar o atalho de ninguém, nem injetar uma tecla
   com efeito visível.
