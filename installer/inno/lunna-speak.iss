@@ -24,6 +24,10 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
+; O mutex que o app segura enquanto roda (ADR-017). Com ele, instalar por cima
+; ou desinstalar pede para fechar o app antes, em vez de falhar no arquivo em
+; uso. O nome sem prefixo vale para a sessao, o mesmo que `Local\`.
+AppMutex={#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -92,9 +96,27 @@ begin
     RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v);
 end;
 
+// O whisper-server depende do runtime do Visual C++, que o instalador nao leva.
+// Sem ele a janela abre, mas o motor nao sobe.
+function IsVCRuntimeInstalled(): Boolean;
+begin
+  Result :=
+    FileExists(ExpandConstant('{sys}\vcruntime140.dll')) and
+    FileExists(ExpandConstant('{sys}\vcruntime140_1.dll')) and
+    FileExists(ExpandConstant('{sys}\msvcp140.dll')) and
+    FileExists(ExpandConstant('{sys}\vcomp140.dll'));
+end;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
+  // So avisa: a instalacao segue, e o runtime pode ser instalado depois.
+  if not IsVCRuntimeInstalled() then
+    SuppressibleMsgBox('O "Microsoft Visual C++ Redistributable" (x64) nao foi encontrado. ' +
+      'Sem ele o lunna-speak abre, mas nao transcreve.' + #13#10#13#10 +
+      'Baixe em https://aka.ms/vs/17/release/vc_redist.x64.exe e instale.',
+      mbInformation, MB_OK, IDOK);
+
   if not IsWebView2Installed() then
     if MsgBox('O Microsoft Edge WebView2 nao foi encontrado. O lunna-speak precisa dele para abrir a janela.' + #13#10 +
               'Instale o "WebView2 Runtime" da Microsoft e execute este instalador de novo.' + #13#10#13#10 +

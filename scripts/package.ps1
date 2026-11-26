@@ -28,4 +28,5 @@ if (-not $iscc) {
 }
 
 & $iscc "/DMyAppVersion=$Version" 'installer\inno\lunna-speak.iss'
+if ($LASTEXITCODE -ne 0) { throw "o Inno Setup falhou ($LASTEXITCODE)" }
 Write-Host 'instalador em dist\installer\' -ForegroundColor Green

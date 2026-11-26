@@ -45,14 +45,29 @@ jobs:
           LUNNA_TEST_INPUT: "1"
         run: go test ./... -count=1
 
-      # TODO(release): quando o adaptador de captura estiver pronto, este passo
-      # vira "scripts\build.ps1 -Wails -Malgo" e exige o CLI do Wails e o MinGW
-      # (ambos ja presentes na imagem windows-latest).
+      # -Wails traz a janela e -Malgo o microfone (exige o gcc do MinGW). Sem
+      # as duas o instalador sairia com o nucleo headless, sem captura de audio.
       - name: Compilar
         shell: pwsh
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: ./scripts/build.ps1 -Version $env:VERSION
+        run: ./scripts/build.ps1 -Wails -Malgo -Version $env:VERSION
+
+      # O que um build verde nao garante: as tags certas, nenhuma DLL do MinGW
+      # (que a maquina do usuario nao teria) e um executavel que o Windows abre.
+      - name: Conferir o executavel
+        shell: bash
+        run: |
+          exe=dist/lunna-speak.exe
+          go version -m "$exe" | grep -F -- '-tags=desktop,production,wails,malgo' \
+            || { echo "o executavel saiu sem as tags do app com janela e microfone"; exit 1; }
+          dlls=$(objdump -p "$exe" | grep 'DLL Name')
+          echo "$dlls"
+          if echo "$dlls" | grep -Ei 'libgcc|libwinpthread|libstdc'; then
+            echo "o executavel depende de uma DLL do MinGW que o instalador nao leva"
+            exit 1
+          fi
+          "./$exe" -version
 
       # O fetch so extrai um pacote com SHA-256 verificado. Antes de publicar um
       # release de verdade, registre o hash do .zip na tabela KnownHashes do
