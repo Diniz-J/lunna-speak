@@ -54,7 +54,10 @@ func NewLogger(o LogOptions) (*slog.Logger, io.Closer, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		w = io.MultiWriter(os.Stderr, f)
+		// O arquivo vem PRIMEIRO. O MultiWriter para no primeiro erro, e no
+		// build de janela (-H windowsgui) sem console o stderr e um handle
+		// invalido: com ele na frente, nada chegava ao arquivo.
+		w = io.MultiWriter(f, os.Stderr)
 		closer = f
 	}
 
