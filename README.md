@@ -209,6 +209,9 @@ derruba: é a única resposta honesta para "funciona nesta máquina?".
 - pop-up do atalho em janela Win32 própria, que aparece sobre qualquer
   aplicativo **sem roubar o foco** — medido, não suposto (R-01).
 
+Fechar a janela principal só a esconde. O ícone na área de notificação a reabre
+e é por onde se encerra o app ("Sair").
+
 **CI**: seis jobs — build/vet/lint/testes no Windows, o mesmo no Linux com
 `GOOS=windows`, áudio com cgo no backend nulo do miniaudio, a interface num
 Chromium real, o build cruzado da janela, e `go mod tidy`.

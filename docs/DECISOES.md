@@ -1272,3 +1272,35 @@ janela, responde com `WindowShow`; no headless, o sinal é ignorado.
 - O ciclo "esconder, reabrir, minimizar" foi conferido no executável com um
   script descartável; o teste automatizado cobre a trava e o aviso, não a
   ligação com a janela.
+
+---
+
+## ADR-018 — Ícone na bandeja em Win32 próprio
+
+**Contexto.** Fechar a janela só a esconde (`HideWindowOnClose`), porque o
+ditado vive no atalho global. Não havia ícone na bandeja nem item "Sair": não
+encontramos na interface um caminho para encerrar o app além do Gerenciador de
+Tarefas. `ui.startMinimized` falava em subir "apenas na bandeja", que não
+existia.
+
+**Decisão.** `internal/adapters/tray` cria uma janela Win32 oculta, em thread
+própria, e registra o ícone com `Shell_NotifyIconW`. O clique esquerdo e o item
+"Abrir" mostram a janela principal; "Sair" chama `runtime.Quit`. O ícone é
+reposto quando o Explorer reinicia (`TaskbarCreated`). O processo espera a
+remoção do ícone, por até 2 s, antes de sair. Falha na bandeja não derruba o
+ditado.
+
+**Alternativas rejeitadas.**
+
+- Biblioteca de systray: traz dependência e um segundo laço de janela, com
+  ciclo de vida próprio, ao lado do do Wails.
+- Botão "Sair" dentro da janela: exige reabrir a janela para encerrar, e não
+  mostra que o app está rodando.
+- Fazer o X encerrar o app: um clique lido como "minimizar" desligaria o
+  ditado.
+
+**Trade-offs.**
+
+- Mais Win32 escrito à mão para manter.
+- Os testes cobrem as mensagens, o menu e a chamada ao shell. O desenho do
+  menu na tela e a ligação com a janela do Wails são conferidos à mão.
