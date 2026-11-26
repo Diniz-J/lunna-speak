@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 	"github.com/Diniz-J/lunna-speak/internal/ports"
@@ -155,8 +156,10 @@ func (o *Orchestrator) runCycle(ctx context.Context, rec recResult) {
 		return
 	}
 
+	// O que foi dito so aparece em debug; em info, apenas o tamanho.
+	o.deps.Log.Debug("texto do ditado", slog.String("texto", trimForLog(tr.Text)))
 	o.deps.Log.Info("ditado concluido",
-		slog.String("texto", trimForLog(tr.Text)),
+		slog.Int("caracteres", utf8.RuneCountInString(tr.Text)),
 		slog.Int64("audio_ms", m.AudioDuration.Milliseconds()),
 		slog.Int64("e2e_ms", m.EndToEnd.Milliseconds()),
 		slog.Float64("rtf", m.RealTimeFactor()))

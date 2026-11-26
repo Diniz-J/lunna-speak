@@ -41,6 +41,11 @@ type harness struct {
 
 func newHarness(t *testing.T, tune func(*config.Config)) *harness {
 	t.Helper()
+	return newHarnessComLog(t, tune, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func newHarnessComLog(t *testing.T, tune func(*config.Config), log *slog.Logger) *harness {
+	t.Helper()
 
 	cfg := config.Default()
 	// Audio de teste e curto: baixa o piso para nao cair em ErrAudioTooShort.
@@ -93,7 +98,7 @@ func newHarness(t *testing.T, tune func(*config.Config)) *harness {
 		Dictionary:  h.dict,
 		Events:      h.bus,
 		Clock:       ports.SystemClock{},
-		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log:         log,
 	})
 	if err != nil {
 		t.Fatal(err)
