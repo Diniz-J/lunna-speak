@@ -140,7 +140,8 @@ async function main() {
     conferirIgual(await p.inputValue('#cfg-hotkeys-dictate'), 'ctrl+alt+space', 'atalho de ditado');
     conferirIgual(await p.inputValue('#cfg-whisper-gpu'), 'auto', 'gpu');
     conferirIgual(await p.isChecked('#cfg-output-restoreClipboard'), true, 'restaurar clipboard');
-    conferirIgual(await p.inputValue('#cfg-audio-minSegmentMillis'), '300', 'fala mínima');
+    conferirIgual(await p.inputValue('#cfg-audio-minSegmentMs'), '300', 'fala mínima');
+    conferirIgual(await p.inputValue('#cfg-output-restoreDelayMs'), '150', 'espera para restaurar');
     await p.close();
   });
 
@@ -212,6 +213,28 @@ async function main() {
     const c = await p.evaluate(() => window.__chamadas.find((x) => x.nome === 'TestHotkey'));
     conferirIgual(c.args, ['ctrl+alt+space'], 'combo testado');
     conferir((await p.locator('#status-bar').textContent()).includes('em uso'), 'conflito deveria aparecer');
+    await p.close();
+  });
+
+  await teste('"Atualizar" do diagnóstico consulta de novo e mostra a hora', async () => {
+    const p = await abrirJanela(browser, base);
+    await p.locator('.tabs button[data-tab="diagnostics"]').click();
+    await p.waitForSelector('#diag-hora');
+    const chamadas = () => p.evaluate(
+      () => window.__chamadas.filter((c) => c.nome === 'Diagnostics').length);
+    const antes = await chamadas();
+    const hora = await p.locator('#diag-hora').textContent();
+    conferir(/atualizado às \d\d:\d\d:\d\d/.test(hora), `hora: ${hora}`);
+
+    // A hora tem resolução de segundos.
+    await p.waitForTimeout(1100);
+    await p.getByRole('button', { name: 'Atualizar' }).click();
+    await p.waitForFunction(
+      (h) => {
+        const novo = document.getElementById('diag-hora');
+        return novo && novo.textContent !== h;
+      }, hora);
+    conferirIgual(await chamadas(), antes + 1, 'chamadas a Diagnostics');
     await p.close();
   });
 

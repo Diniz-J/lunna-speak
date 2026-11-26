@@ -499,7 +499,7 @@ const CAMPOS = [
   { secao: 'Atalhos', path: 'hotkeys.dictate', rotulo: 'Ditar (push-to-talk)', tipo: 'hotkey' },
   { secao: 'Atalhos', path: 'hotkeys.cancel', rotulo: 'Cancelar', tipo: 'hotkey' },
   { secao: 'Áudio', path: 'audio.deviceId', rotulo: 'Microfone', tipo: 'device' },
-  { secao: 'Áudio', path: 'audio.minSegmentMillis', rotulo: 'Fala mínima (ms)', tipo: 'number' },
+  { secao: 'Áudio', path: 'audio.minSegmentMs', rotulo: 'Fala mínima (ms)', tipo: 'number' },
   { secao: 'Áudio', path: 'audio.maxSegmentSeconds', rotulo: 'Fala máxima (s)', tipo: 'number' },
   { secao: 'Transcrição', path: 'model.language', rotulo: 'Idioma', tipo: 'text' },
   { secao: 'Transcrição', path: 'whisper.threads', rotulo: 'Threads (0 = automático)', tipo: 'number' },
@@ -507,7 +507,7 @@ const CAMPOS = [
   { secao: 'Transcrição', path: 'whisper.gpu', rotulo: 'GPU', tipo: 'select', opcoes: ['auto', 'off', 'cuda'] },
   { secao: 'Saída', path: 'output.method', rotulo: 'Entrega', tipo: 'select', opcoes: ['paste', 'type'] },
   { secao: 'Saída', path: 'output.restoreClipboard', rotulo: 'Restaurar o clipboard depois de colar', tipo: 'bool' },
-  { secao: 'Saída', path: 'output.restoreDelayMillis', rotulo: 'Espera antes de restaurar (ms)', tipo: 'number' },
+  { secao: 'Saída', path: 'output.restoreDelayMs', rotulo: 'Espera antes de restaurar (ms)', tipo: 'number' },
   { secao: 'Histórico', path: 'history.enabled', rotulo: 'Guardar histórico', tipo: 'bool' },
   { secao: 'Histórico', path: 'history.retentionDays', rotulo: 'Retenção (dias, 0 = para sempre)', tipo: 'number' },
   { secao: 'Janela', path: 'ui.theme', rotulo: 'Tema', tipo: 'select', opcoes: ['system', 'light', 'dark'] },
@@ -850,9 +850,13 @@ render.diagnostics = async () => {
         el('dd', { text: typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v) }),
       );
     }
+    // A hora e o sinal de que o botao agiu: quase sempre os valores voltam
+    // iguais, e sem ela a tela parece nao ter respondido.
     trocar(painel, el('div', { class: 'cartao' }, tabela), el('div', { class: 'acoes-form' },
       el('button', { class: 'btn', type: 'button', onclick: () => render.diagnostics() },
         icone('motor'), 'Atualizar'),
+      el('span', { id: 'diag-hora',
+        text: `atualizado às ${new Date().toLocaleTimeString('pt-BR')}` }),
     ));
   } catch (err) {
     trocar(painel, el('p', { class: 'erro', text: mensagemDeErro(err) }));
