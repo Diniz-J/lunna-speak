@@ -37,7 +37,14 @@ func runConfig(ctx context.Context, args []string) error {
 		fmt.Printf("// aviso: %v\n", err)
 		loaded.Config = config.Default()
 	}
-	fmt.Printf("// arquivo: %s (criado agora: %v)\n", store.Path(), loaded.Created)
+	// NAO diz "criado": Load nao grava nada. Ausente e o estado normal de
+	// quem nunca mexeu nas configuracoes, e o que o comando mostra sao os
+	// padroes que o app usaria.
+	if loaded.UsedDefaults {
+		fmt.Printf("// arquivo: %s (ausente; abaixo estao os padroes)\n", store.Path())
+	} else {
+		fmt.Printf("// arquivo: %s\n", store.Path())
+	}
 	fmt.Println(loaded.Config)
 	return nil
 }

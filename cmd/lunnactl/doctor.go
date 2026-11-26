@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"text/tabwriter"
 	"time"
 
+	"github.com/Diniz-J/lunna-speak/internal/adapters/audio/wasapi"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/models"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/storage/sqlite"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/whisper"
@@ -49,7 +51,7 @@ func runDoctor(ctx context.Context, args []string) error {
 	switch {
 	case err != nil:
 		line("configuracao", "ERRO", err.Error())
-	case loaded.Created:
+	case loaded.UsedDefaults:
 		line("configuracao", "AVISO", "arquivo ausente; usando padroes ("+store.Path()+")")
 	default:
 		line("configuracao", "OK", store.Path())
@@ -115,9 +117,7 @@ func runDoctor(ctx context.Context, args []string) error {
 		}
 	}
 
-	// TODO(impl): microfone (wasapi.Devices). Depende do adaptador com cgo;
-	// enquanto nao existe, o doctor diz que nao verificou em vez de dar OK falso.
-	line("microfone", "PENDENTE", "requer o adaptador de captura (-tags malgo)")
+	checkMicrofone(ctx, cfg, line)
 
 	// O motor e testado de verdade: sobe o processo filho, espera o /health e
 	// derruba. E a unica forma honesta de responder "o whisper-server funciona
@@ -125,6 +125,60 @@ func runDoctor(ctx context.Context, args []string) error {
 	checkEngine(ctx, cfg, enginePath, dataDir, line)
 
 	return nil
+}
+
+// checkMicrofone enumera os microfones pelo mesmo adaptador que o app usa.
+//
+// ANTES ERA UMA LINHA FIXA: o doctor imprimia sempre
+// `PENDENTE  requer o adaptador de captura (-tags malgo)`, com um TODO dizendo
+// que `wasapi.Devices` nao existia. Ele passou a existir, o TODO envelheceu, e
+// o resultado era pior que uma lacuna: a mensagem mandava recompilar com
+// `-tags malgo`, e quem fazia isso recebia exatamente a mesma linha. Uma
+// instrucao que nao muda nada e pior que nenhuma, porque consome a confianca
+// de quem a seguiu.
+//
+// Nao precisa de arquivo por build tag aqui: o proprio adaptador ja e dividido
+// (capture_malgo.go e capture_stub.go), e o stub devolve ErrNotImplemented. O
+// doctor so precisa distinguir "este build nao tem captura" de "tem captura e
+// algo deu errado" -- que e a distincao que faltava.
+func checkMicrofone(ctx context.Context, cfg config.Config, line func(nome, veredito, detalhe string)) {
+	devs, err := wasapi.New().Devices(ctx)
+	switch {
+	case errors.Is(err, domain.ErrNotImplemented):
+		line("microfone", "PENDENTE", "este build nao inclui a captura; recompile com -tags malgo")
+	case err != nil:
+		line("microfone", "ERRO", domain.Hint(err))
+	case len(devs) == 0:
+		// Nao e erro do app: o Windows nao listou microfone nenhum.
+		line("microfone", "ERRO", "nenhum dispositivo de captura encontrado")
+	default:
+		line("microfone", "OK", resumoDeMicrofones(devs, cfg.Audio.DeviceID))
+	}
+}
+
+// resumoDeMicrofones descreve o que a captura usaria, e nao so quantos
+// existem: o que interessa no diagnostico e se o dispositivo configurado esta
+// presente -- um deviceId que nao existe mais (fone desconectado) e uma falha
+// que so aparece ao ditar.
+func resumoDeMicrofones(devs []domain.Device, configurado string) string {
+	escolhido := "padrao do Windows"
+	if configurado != "" {
+		escolhido = "configurado nao encontrado: " + configurado
+		for _, d := range devs {
+			if d.ID == configurado {
+				escolhido = d.Name
+				break
+			}
+		}
+	} else {
+		for _, d := range devs {
+			if d.IsDefault {
+				escolhido = d.Name + " (padrao)"
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("%d dispositivo(s); em uso: %s", len(devs), escolhido)
 }
 
 func checkEngine(ctx context.Context, cfg config.Config, enginePath, dataDir string, line func(nome, veredito, detalhe string)) {

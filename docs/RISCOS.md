@@ -233,6 +233,18 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
   `examples/server/server.cpp` dessa release, e o `verbose_json` emite
   `no_speech_prob`. Isso vale para a versão fixada, e é o motivo de ela ser
   fixada: a conferência tem um alvo.
+- **E conferido em execução, não só no código.** `lunnactl doctor` numa máquina
+  Windows real subiu o processo com essa linha de comando, carregou o
+  `ggml-small` e recebeu resposta no `/health`:
+
+  ```
+  motor de transcricao  OK  subiu em http://127.0.0.1:54240 (pid 13176), /health respondeu
+  ```
+
+  É o que fecha a parte deste risco que a leitura do código não fecha: uma flag
+  pode existir no `--help` e ser rejeitada em combinação. O que ainda não foi
+  exercitado é o `/inference` com áudio de verdade — o `doctor` para no
+  `/health`.
 - Uma recusa `4xx` do `/inference` (o sintoma típico de um **campo do
   formulário** renomeado) carrega a mensagem do próprio binário para o `Hint`
   do erro, com teste que falha se essa pista for perdida. Sem isso, o usuário

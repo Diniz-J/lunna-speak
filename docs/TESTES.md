@@ -343,6 +343,69 @@ automático — o `release.yml` o executa, o que o exercita de verdade, e ele fa
 fechado quando o hash não confere.
 
 
+#### Duas mentiras que a primeira execução real revelou
+
+Nenhuma delas é bug de comportamento — são afirmações falsas, que custam mais
+caro que falhas, porque mandam quem está depurando para o lugar errado.
+
+**`config_criada=true` sobre um arquivo que nunca foi criado.** O `doctor` dizia
+*"arquivo ausente; usando padrões"* e, no mesmo terminal, o boot do app logava
+`config_criada=true`. Um dos dois estava errado, e nada no repositório dizia
+qual.
+
+A causa era o nome do campo: `LoadResult.Created` significava *"o arquivo não
+existia, então usei os padrões"* — e `Load` **nunca grava nada**. Dois lugares
+leram o nome e reportaram o contrário (`config_criada` no log, `criado agora:
+true` no `lunnactl config`). O `doctor` era o único certo.
+
+| Teste | O que prova |
+|---|---|
+| `Load não cria o arquivo` | `os.Stat` depois do `Load` ainda dá `ErrNotExist` |
+| `depois de salvar, o arquivo existe e os padrões não são usados` | o par: sem ele, `UsedDefaults` sempre true passaria no teste de cima |
+
+Verificados por mutação: fazer o `Load` gravar os padrões, e fixar
+`UsedDefaults` em true — cada um mata um.
+
+O campo virou `UsedDefaults`. Vale notar que **nenhum teste cobria a
+invariante** "`Load` não escreve": era ela que estava sendo mal reportada, e
+nada a prendia.
+
+**O teste de microfone que mandava fazer algo inútil.** O `doctor` imprimia
+sempre:
+
+```
+microfone  PENDENTE  requer o adaptador de captura (-tags malgo)
+```
+
+Quem seguiu a instrução e rodou `go run -tags malgo ./cmd/lunnactl doctor`
+recebeu **exatamente a mesma linha** — porque era texto fixo, atrás de um
+`TODO(impl)` que dizia que `wasapi.Devices` não existia. Ele passou a existir e
+o TODO envelheceu. Uma instrução que não muda nada é pior que nenhuma: consome
+a confiança de quem a seguiu.
+
+Não precisou de arquivo por build tag no `lunnactl`: o adaptador **já** é
+dividido (`capture_malgo.go` / `capture_stub.go`), e o stub devolve
+`ErrNotImplemented`. O `doctor` só precisava distinguir *"este build não tem
+captura"* de *"tem captura e algo deu errado"*.
+
+| Teste | O que prova |
+|---|---|
+| `microfone sem captura fica pendente e não erro` | num build sem a tag, a resposta é sobre o **build**, não sobre o microfone |
+| `resumo sem configuração aponta o padrão` | nomeia o dispositivo marcado como padrão |
+| `resumo com configuração aponta o escolhido` | o `deviceId` da config é respeitado |
+| `resumo diz quando o configurado não existe mais` | fone desconectado aparece no diagnóstico, não só ao ditar |
+| `resumo sem padrão marcado não inventa nome` | diz "padrão do Windows", que é o que o adaptador faz |
+
+O primeiro carrega a tag `!malgo`, a mesma do adaptador, porque com a captura
+presente a resposta certa passa a ser `OK` ou `ERRO`. Ele também fixa a
+**cadeia de erro**: se `domain.Wrap` parasse de preservar o sentinela, a linha
+viraria `ERRO` em silêncio, e só quem rodasse num Windows sem compilador C
+perceberia.
+
+Verificados por mutação: ignorar o `deviceId` configurado, deixar o configurado
+ausente passar como encontrado, não marcar qual é o padrão, e trocar o
+sentinela do `errors.Is` — cada um mata ao menos um.
+
 ### Testes do pop-up do atalho
 
 O pop-up é onde mora o risco crítico do projeto (R-01), e é testado em três
