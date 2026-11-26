@@ -98,8 +98,8 @@ func TestLoadSemArquivoUsaPadroes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Created {
-		t.Error("Created deveria ser true")
+	if !res.UsedDefaults {
+		t.Error("UsedDefaults deveria ser true")
 	}
 	if res.Config.Hotkeys.Dictate != "ctrl+alt+space" {
 		t.Errorf("dictate = %q", res.Config.Hotkeys.Dictate)
@@ -273,5 +273,47 @@ func TestGPUAceitaOQueTemPacote(t *testing.T) {
 		if err := c.Validate(); err != nil {
 			t.Errorf("gpu=%q deveria ser aceito: %v", v, err)
 		}
+	}
+}
+
+// Load NAO CRIA o arquivo, e isso nunca estava fixado por teste -- foi assim
+// que o campo pode passar a vida chamado `Created` e ser reportado como
+// "config criada" em dois lugares, sobre um arquivo que nunca existiu. O
+// diagnostico dizia "ausente", o log dizia "criada", e nada apontava qual dos
+// dois estava certo.
+//
+// O arquivo nasce quando alguem SALVA. Abrir o app nao e salvar.
+func TestLoadNaoCriaOArquivo(t *testing.T) {
+	dir := t.TempDir()
+	s := config.NewStore(dir)
+
+	if _, err := s.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if _, err := os.Stat(s.Path()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Load nao deveria criar %s (os.Stat deu %v)", s.Path(), err)
+	}
+}
+
+// E o par: depois de salvar, o arquivo existe e um Load novo nao reporta
+// padroes. Sem este, fazer UsedDefaults sempre true passaria no teste de cima.
+func TestDepoisDeSalvarOArquivoExisteEOsPadroesNaoSaoUsados(t *testing.T) {
+	dir := t.TempDir()
+	s := config.NewStore(dir)
+
+	if err := s.Save(config.Default()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if _, err := os.Stat(s.Path()); err != nil {
+		t.Fatalf("Save deveria ter criado %s: %v", s.Path(), err)
+	}
+
+	res, err := config.NewStore(dir).Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if res.UsedDefaults {
+		t.Error("com o arquivo em disco, UsedDefaults deveria ser false")
 	}
 }

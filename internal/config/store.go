@@ -60,8 +60,16 @@ func (s *Store) Path() string { return s.path }
 // LoadResult descreve o que aconteceu no Load.
 type LoadResult struct {
 	Config Config
-	// Created indica que o arquivo nao existia e os padroes foram usados.
-	Created bool
+	// UsedDefaults indica que o arquivo NAO EXISTIA e os padroes foram
+	// usados. Nao significa que algo foi gravado: Load nunca escreve.
+	//
+	// O nome antigo era `Created`, e os dois lugares que o reportavam viraram
+	// mentira por causa dele -- o log do boot dizia `config_criada=true` e o
+	// `lunnactl config` dizia `criado agora: true`, sobre um arquivo que nunca
+	// foi criado. Quem fosse procurar o arquivo nao o acharia e duvidaria do
+	// disco. O arquivo passa a existir quando alguem salva (pela tela de
+	// configuracoes ou por Store.Save), e nao por ter aberto o app.
+	UsedDefaults bool
 	// Migrated indica que o arquivo tinha versao antiga e foi migrado.
 	Migrated bool
 }
@@ -77,7 +85,7 @@ func (s *Store) Load() (LoadResult, error) {
 	data, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		res.Created = true
+		res.UsedDefaults = true
 	case err != nil:
 		return res, domain.Wrap("config.Load", "nao foi possivel ler o arquivo de configuracao", err)
 	default:

@@ -4,12 +4,15 @@ Ditado por voz offline em português do Brasil para Windows 10/11: você segura 
 atalho global, fala, solta — e o texto é colado onde o cursor estiver. Terminal,
 IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 
-> **Status:** funcional de ponta a ponta, **ainda não validado em uso real**.
+> **Status:** funcional de ponta a ponta, **em validação numa máquina real**.
 > Todos os adaptadores de plataforma estão implementados e o CI roda build, vet,
-> lint e testes no Windows, no Linux, com cgo e num Chromium. O que falta é
-> medição no mundo real — latência, qualidade em pt-BR técnico e o
-> comportamento do pop-up sobre aplicativos de verdade. Veja
-> [o que já funciona](#o-que-já-funciona) e
+> lint e testes no Windows, no Linux, com cgo e num Chromium.
+>
+> O primeiro diagnóstico numa máquina Windows de verdade passou: o
+> `whisper-server` sobe, carrega o `ggml-small` e responde ao `/health` —
+> `lunnactl doctor` o inicia de fato, espera e derruba. O que falta é medição
+> com voz: latência, qualidade em pt-BR técnico e o comportamento do pop-up
+> sobre aplicativos de verdade. Veja [o que já funciona](#o-que-já-funciona) e
 > [o que falta](#o-que-falta).
 
 <p align="center">
@@ -211,9 +214,10 @@ Chromium real, o build cruzado da janela, e `go mod tidy`.
 | Filtro de alucinação | **implementado** (`post.dropHallucinations`, ligado por padrão): descarta frases com `no_speech_prob` acima do limiar — os créditos de legenda que o whisper inventa sobre silêncio |
 | Detecção de silêncio (VAD) | implementada e desligada por padrão (`audio.vad.enabled`): no push-to-talk o ditado funciona sem ela, e um recorte mal calibrado custa a primeira sílaba |
 | Limpeza por LLM local | contrato pronto, corpo pendente. Desligada por padrão |
-| `lunnactl doctor`: teste de microfone | depende do adaptador com cgo |
+| `lunnactl doctor`: teste de microfone | **implementado**: enumera pelo mesmo adaptador que o app usa, e diz se o `deviceId` configurado desapareceu. Num build sem `-tags malgo` responde `PENDENTE` dizendo que é o build, não o microfone |
 | `lunnactl bench` | desenho registrado, não implementado |
 | Validação em uso real | latência, qualidade em pt-BR técnico, DPI misto, e o estágio 3 do R-01 |
+| Captura de áudio numa máquina de desenvolvimento | `-tags malgo` exige compilador C; sem ele o ditado por voz não roda, embora o resto do ciclo rode com `-fake-audio` |
 
 ## Privacidade
 

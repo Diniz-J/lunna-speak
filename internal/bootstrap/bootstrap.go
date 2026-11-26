@@ -268,7 +268,8 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		// da configuracao. Ver config.EnginePath.
 		slog.String("motor", enginePath),
 		slog.String("modelo", cfg.Model.Active),
-		slog.Bool("config_criada", loaded.Created))
+		// "ausente", nao "criada": nada e gravado ao abrir o app.
+		slog.Bool("config_ausente", loaded.UsedDefaults))
 	return a, nil
 }
 
