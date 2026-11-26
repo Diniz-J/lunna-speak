@@ -135,6 +135,9 @@ func (o *Overlay) montarWebView(j *janela, assets *AssetServer) (*edge.Chromium,
 			domain.ErrUnsupportedPlatform)
 	}
 	c.Resize()
+	// Fundo do controle transparente: o `background: transparent` do CSS so vale
+	// ate aqui, e sem isto a margem em volta do cartao sai opaca.
+	c.SetBackgroundColour(0, 0, 0, 0)
 
 	// O shim ANTES de qualquer script da pagina: o bridge.js le
 	// globalThis.runtime no instante em que assina um evento.

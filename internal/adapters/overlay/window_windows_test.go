@@ -35,7 +35,7 @@ func janelaDeTeste(t *testing.T) *janela {
 	return j
 }
 
-// O teste central: os cinco estilos estendidos que a medição do R-01 exigiu.
+// O teste central: os estilos estendidos que as medições do pop-up exigiram.
 // Cada um responde a um problema concreto, e perder qualquer um quebra o
 // produto de um jeito que só aparece em uso real.
 func TestJanelaTemOsEstilosQueOR01Exigiu(t *testing.T) {
@@ -50,8 +50,9 @@ func TestJanelaTemOsEstilosQueOR01Exigiu(t *testing.T) {
 		{"WS_EX_NOACTIVATE", wsExNoActivate, "sem ele o Ctrl+V entrega o texto no nosso proprio app"},
 		{"WS_EX_TOPMOST", wsExTopmost, "o pop-up ficaria atras da janela do usuario"},
 		{"WS_EX_TOOLWINDOW", wsExToolWindow, "o pop-up apareceria no Alt+Tab e na barra de tarefas"},
-		{"WS_EX_LAYERED", wsExLayered, "a opacidade de ui.overlay.opacity nao funcionaria"},
+		{"WS_EX_LAYERED", wsExLayered, "a opacidade nao funcionaria e o clique deixaria de atravessar"},
 		{"WS_EX_TRANSPARENT", wsExTransparent, "o clique chegaria no pop-up e poderia ativa-lo (R-01)"},
+		{"WS_EX_NOREDIRECTIONBITMAP", wsExNoRedirectionBitmap, "a margem do pop-up mostraria o fundo branco da janela"},
 	}
 	for _, e := range exigidos {
 		if estilos&e.bit == 0 {

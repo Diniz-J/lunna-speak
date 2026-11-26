@@ -52,8 +52,14 @@ const (
 	wsExTopmost uint32 = 0x00000008
 	// WS_EX_TOOLWINDOW: fora do Alt+Tab e da barra de tarefas.
 	wsExToolWindow uint32 = 0x00000080
-	// WS_EX_LAYERED: necessario para a opacidade.
+	// WS_EX_LAYERED: necessario para a opacidade E para o WS_EX_TRANSPARENT
+	// levar o clique ate a janela de outro processo. Sem ele o clique no centro
+	// do pop-up volta a cair no pop-up (medido, ADR-001).
 	wsExLayered uint32 = 0x00080000
+	// WS_EX_NOREDIRECTIONBITMAP: a janela nao tem superficie propria, e o que
+	// aparece e so o que o WebView2 compoe. Sem ele a margem transparente do
+	// documento mostra o pincel branco da classe.
+	wsExNoRedirectionBitmap uint32 = 0x00200000
 	// WS_EX_TRANSPARENT: o clique ATRAVESSA para a janela de baixo.
 	//
 	// Este foi acrescentado DEPOIS da medicao do R-01, e e o unico estilo aqui
@@ -225,7 +231,8 @@ func criarJanela(nomeClasse string, tamanho Size, opacidade float64) (*janela, e
 		return nil, err
 	}
 
-	estilosEstendidos := wsExNoActivate | wsExTopmost | wsExToolWindow | wsExLayered | wsExTransparent
+	estilosEstendidos := wsExNoActivate | wsExTopmost | wsExToolWindow | wsExLayered | wsExTransparent |
+		wsExNoRedirectionBitmap
 
 	hwnd, _, errno := procCreateWindowExW.Call(
 		uintptr(estilosEstendidos),
