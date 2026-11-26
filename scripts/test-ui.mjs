@@ -164,12 +164,12 @@ async function main() {
     const p = await abrirJanela(browser, base);
     await p.locator('.tabs button[data-tab="settings"]').click();
     await p.waitForSelector('#settings-form');
-    await p.fill('#cfg-hotkeys-dictate', 'ctrl+shift+d');
+    await p.fill('#cfg-model-language', 'en');
     await p.locator('#settings-save').click();
     await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
 
     const patch = await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]);
-    conferirIgual(patch, { hotkeys: { dictate: 'ctrl+shift+d' } }, 'patch enviado');
+    conferirIgual(patch, { model: { language: 'en' } }, 'patch enviado');
     await p.close();
   });
 
@@ -192,7 +192,7 @@ async function main() {
     });
     await p.locator('.tabs button[data-tab="settings"]').click();
     await p.waitForSelector('#settings-form');
-    await p.fill('#cfg-hotkeys-dictate', 'ctrl+xyz');
+    await p.fill('#cfg-model-language', 'xx');
     await p.locator('#settings-save').click();
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
     const msg = await p.locator('#status-bar').textContent();
@@ -213,12 +213,174 @@ async function main() {
     let msg = await p.locator('#status-bar').textContent();
     conferir(msg.includes('já está ativo no app'), `atalho do app: ${msg}`);
 
-    await p.fill('#cfg-hotkeys-dictate', 'ctrl+shift+d');
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.keyboard.press('Control+Shift+KeyD');
+    await p.waitForFunction(
+      () => document.getElementById('cfg-hotkeys-dictate').value === 'ctrl+shift+d');
     await testar.click();
     await p.waitForFunction(
       () => document.getElementById('status-bar').textContent.includes('está livre'));
     msg = await p.locator('#status-bar').textContent();
     conferir(!msg.includes('ativo'), `atalho livre: ${msg}`);
+    await p.close();
+  });
+
+  // --- captura de atalho ---
+
+  const abrirCaptura = async (preparar = null) => {
+    const p = await abrirJanela(browser, base, preparar);
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    return p;
+  };
+  const nomes = (p) => p.evaluate(() => window.__chamadas
+    .map((c) => c.nome)
+    .filter((n) => ['PauseHotkeys', 'ResumeHotkeys', 'SetConfig'].includes(n)));
+  const salvos = (p) => p.evaluate(
+    () => window.__chamadas.filter((c) => c.nome === 'SetConfig').map((c) => c.args[0]));
+  const esperarChamada = (p, nome) => p.waitForFunction(
+    (n) => window.__chamadas.some((c) => c.nome === n), nome,
+    // Menor que o prazo da captura: senao o prazo encobriria uma saida quebrada.
+    { timeout: 3000 });
+
+  await teste('apertar a combinação salva o atalho na hora', async () => {
+    const p = await abrirCaptura();
+    const campo = p.locator('#cfg-hotkeys-dictate');
+    await campo.click();
+    await esperarChamada(p, 'PauseHotkeys');
+    await p.keyboard.press('Control+Alt+KeyJ');
+    await esperarChamada(p, 'SetConfig');
+    await p.waitForSelector('#status-bar[data-tipo="ok"]');
+
+    conferirIgual(await nomes(p), ['PauseHotkeys', 'ResumeHotkeys', 'SetConfig'], 'ordem');
+    conferirIgual(await salvos(p), [{ hotkeys: { dictate: 'ctrl+alt+j' } }], 'patch');
+    conferirIgual(await campo.inputValue(), 'ctrl+alt+j', 'campo');
+    conferir((await p.locator('#status-bar').textContent()).includes('atalho salvo'), 'aviso');
+    // O que foi salvo não é mudança pendente do formulário.
+    await p.locator('#settings-save').click();
+    conferirIgual((await salvos(p)).length, 1, 'chamadas a SetConfig');
+    await p.close();
+  });
+
+  await teste('a captura monta teclas de função, do teclado numérico e dígitos', async () => {
+    for (const [tecla, quer] of [
+      ['Control+Shift+F8', 'ctrl+shift+f8'],
+      ['Control+Digit5', 'ctrl+5'], ['Control+Alt+Escape', 'ctrl+alt+escape'],
+      ['Meta+Shift+Space', 'shift+win+space'],
+    ]) {
+      const p = await abrirCaptura();
+      await p.locator('#cfg-hotkeys-dictate').click();
+      await p.keyboard.press(tecla);
+      await esperarChamada(p, 'SetConfig');
+      conferirIgual(await salvos(p), [{ hotkeys: { dictate: quer } }], tecla);
+      await p.close();
+    }
+  });
+
+  // O Playwright simula o NumLock desligado; o código 99 é o numpad3 com ele
+  // ligado, como o Windows o entrega.
+  await teste('a captura reconhece o teclado numérico', async () => {
+    const p = await abrirCaptura();
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.evaluate(() => document.getElementById('cfg-hotkeys-dictate').dispatchEvent(
+      new KeyboardEvent('keydown', { keyCode: 99, key: '3', altKey: true, bubbles: true })));
+    await esperarChamada(p, 'SetConfig');
+    conferirIgual(await salvos(p), [{ hotkeys: { dictate: 'alt+numpad3' } }], 'patch');
+    await p.close();
+  });
+
+  await teste('Esc desiste da captura sem salvar', async () => {
+    const p = await abrirCaptura();
+    const campo = p.locator('#cfg-hotkeys-dictate');
+    await campo.click();
+    await p.keyboard.press('Escape');
+    await esperarChamada(p, 'ResumeHotkeys');
+    conferirIgual(await campo.inputValue(), 'ctrl+alt+space', 'campo');
+    conferirIgual((await salvos(p)).length, 0, 'chamadas a SetConfig');
+    // Encerrada a captura, as teclas não salvam mais nada.
+    await p.keyboard.press('Control+Alt+KeyJ');
+    await p.waitForTimeout(100);
+    conferirIgual((await salvos(p)).length, 0, 'depois de desistir');
+    await p.close();
+  });
+
+  await teste('tecla sem modificador não é aceita, e a captura continua', async () => {
+    const p = await abrirCaptura();
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.keyboard.press('KeyJ');
+    await p.keyboard.press('Delete');
+    conferir((await p.locator('#status-bar').textContent()).includes('Ctrl'), 'dica');
+    conferirIgual((await salvos(p)).length, 0, 'chamadas a SetConfig');
+    await p.keyboard.press('Control+KeyJ');
+    await esperarChamada(p, 'SetConfig');
+    conferirIgual(await salvos(p), [{ hotkeys: { dictate: 'ctrl+j' } }], 'patch');
+    await p.close();
+  });
+
+  await teste('Delete desativa o atalho de cancelar', async () => {
+    const p = await abrirCaptura();
+    await p.locator('#cfg-hotkeys-cancel').click();
+    await p.keyboard.press('Delete');
+    await esperarChamada(p, 'SetConfig');
+    conferirIgual(await salvos(p), [{ hotkeys: { cancel: '' } }], 'patch');
+    await p.close();
+  });
+
+  await teste('sair do campo encerra a captura', async () => {
+    const p = await abrirCaptura();
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.locator('#cfg-model-language').click();
+    await esperarChamada(p, 'ResumeHotkeys');
+    conferirIgual(await p.inputValue('#cfg-hotkeys-dictate'), 'ctrl+alt+space', 'campo');
+    conferirIgual((await salvos(p)).length, 0, 'chamadas a SetConfig');
+    await p.close();
+  });
+
+  await teste('a captura expira sozinha', async () => {
+    const p = await abrirCaptura();
+    await p.clock.install();
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.clock.runFor(9000);
+    conferirIgual(await nomes(p), ['PauseHotkeys'], 'ainda capturando aos 9 s');
+    await p.clock.runFor(2000);
+    await esperarChamada(p, 'ResumeHotkeys');
+    conferirIgual(await p.inputValue('#cfg-hotkeys-dictate'), 'ctrl+alt+space', 'campo');
+    await p.close();
+  });
+
+  await teste('atalho recusado mantém o anterior e mostra o motivo', async () => {
+    const p = await abrirCaptura(() => {
+      window.__estado.falhas.SetConfig = 'o atalho ctrl+alt+j ja esta em uso';
+    });
+    const campo = p.locator('#cfg-hotkeys-dictate');
+    await campo.click();
+    await p.keyboard.press('Control+Alt+KeyJ');
+    await p.waitForSelector('#status-bar[data-tipo="erro"]');
+    conferirIgual(await campo.inputValue(), 'ctrl+alt+space', 'campo');
+    conferir((await p.locator('#status-bar').textContent()).includes('em uso'), 'motivo');
+    await p.close();
+  });
+
+  await teste('Enter no campo começa a captura', async () => {
+    const p = await abrirCaptura();
+    await p.locator('#cfg-hotkeys-dictate').focus();
+    await p.keyboard.press('Enter');
+    await esperarChamada(p, 'PauseHotkeys');
+    await p.keyboard.press('Control+KeyK');
+    await esperarChamada(p, 'SetConfig');
+    conferirIgual(await salvos(p), [{ hotkeys: { dictate: 'ctrl+k' } }], 'patch');
+    await p.close();
+  });
+
+  await teste('salvar o atalho não apaga edições pendentes do formulário', async () => {
+    const p = await abrirCaptura();
+    await p.fill('#cfg-model-language', 'en');
+    await p.locator('#cfg-hotkeys-dictate').click();
+    await p.keyboard.press('Control+KeyK');
+    await esperarChamada(p, 'SetConfig');
+    await p.evaluate(() => window.__emitir('config.changed', {}));
+    await p.waitForTimeout(200);
+    conferirIgual(await p.inputValue('#cfg-model-language'), 'en', 'edição pendente');
     await p.close();
   });
 
@@ -284,7 +446,7 @@ async function main() {
     await p.locator('.tabs button[data-tab="settings"]').click();
     await p.waitForSelector('#settings-form');
     await p.clock.install();
-    await p.fill('#cfg-hotkeys-dictate', 'ctrl+shift+d');
+    await p.fill('#cfg-model-language', 'en');
     await p.locator('#settings-save').click();
     await p.waitForSelector('#status-bar[data-tipo="ok"]');
 
@@ -302,7 +464,7 @@ async function main() {
     await p.locator('.tabs button[data-tab="settings"]').click();
     await p.waitForSelector('#settings-form');
     await p.clock.install();
-    await p.fill('#cfg-hotkeys-dictate', 'ctrl+xyz');
+    await p.fill('#cfg-model-language', 'xx');
     await p.locator('#settings-save').click();
     await p.waitForSelector('#status-bar[data-tipo="erro"]');
 

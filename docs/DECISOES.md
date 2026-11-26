@@ -1304,3 +1304,33 @@ ditado.
 - Mais Win32 escrito à mão para manter.
 - Os testes cobrem as mensagens, o menu e a chamada ao shell. O desenho do
   menu na tela e a ligação com a janela do Wails são conferidos à mão.
+
+---
+
+## ADR-019 — Capturar o atalho com os atalhos globais suspensos
+
+**Contexto.** O atalho era digitado como texto (`ctrl+alt+space`). Capturar a
+combinação apertada exige que as teclas cheguem à janela, mas um atalho
+registrado com `RegisterHotKey` é consumido pelo Windows: apertar o atual
+iniciaria um ditado.
+
+**Decisão.** A tela chama `PauseHotkeys` ao começar a captura e
+`ResumeHotkeys` ao terminar, por combinação, Esc, perda de foco ou 10 s. O
+serviço religa sozinho após 15 s. A combinação capturada é salva na hora. A
+tecla é identificada por `keyCode`, que no WebView2 é o virtual-key do Windows.
+
+**Alternativas rejeitadas.**
+
+- Capturar no backend com um gancho de teclado de baixo nível: leria todas as
+  teclas do sistema, o tipo de comportamento que antivírus sinaliza (R-04).
+- Capturar sem suspender: o atalho atual não poderia ser escolhido de novo e
+  dispararia o ditado durante a captura.
+- Suspender sem prazo: uma falha da tela deixaria o app sem atalho.
+
+**Trade-offs.**
+
+- Durante a captura não há como ditar.
+- Combinações reservadas pelo Windows ou tomadas por outro programa podem não
+  chegar à janela.
+- Continua obrigatório ao menos um modificador.
+

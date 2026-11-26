@@ -162,6 +162,10 @@ type API interface {
 	// TestHotkey tenta registrar um combo temporariamente e devolve conflito.
 	// `ativo` indica que o combo ja e um atalho do proprio app.
 	TestHotkey(combo string) (ativo bool, err error)
+	// PauseHotkeys solta os atalhos globais para a janela capturar uma
+	// combinacao. Voltam com ResumeHotkeys ou sozinhos apos um limite.
+	PauseHotkeys() error
+	ResumeHotkeys() error
 
 	// --- modelos ---
 	ListModels() ([]ModelDTO, error)

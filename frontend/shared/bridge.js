@@ -82,6 +82,8 @@ export const call = {
   setConfig:   (patch) => api()?.SetConfig(patch),
   listDevices: () => api()?.ListDevices(),
   testHotkey:  (combo) => api()?.TestHotkey(combo),
+  pauseHotkeys:  () => api()?.PauseHotkeys(),
+  resumeHotkeys: () => api()?.ResumeHotkeys(),
 
   listModels:   () => api()?.ListModels(),
   downloadModel: (id) => api()?.DownloadModel(id),

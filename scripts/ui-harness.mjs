@@ -156,6 +156,8 @@ window.go = { app: { Service: {
     return Promise.resolve();
   },
   ListDevices: () => { registrar('ListDevices', []); return Promise.resolve(window.__estado.dispositivos); },
+  PauseHotkeys: () => { registrar('PauseHotkeys', []); return Promise.resolve(); },
+  ResumeHotkeys: () => { registrar('ResumeHotkeys', []); return Promise.resolve(); },
   TestHotkey: (combo) => { registrar('TestHotkey', [combo]);
     const f = talvezFalhar('TestHotkey'); if (f) return f;
     return Promise.resolve(window.__estado.atalhoAtivo === combo); },
