@@ -469,6 +469,21 @@ async function main() {
     await p.close();
   });
 
+  // A janela é redimensionável e várias telas passam da altura dela. Sem altura
+  // mínima zero, a coluna cresce com o conteúdo, o body corta o excesso e nada
+  // rola: o fim das configurações ficava inalcançável.
+  await teste('uma tela mais alta que a janela rola, e o rodapé fica à vista', async () => {
+    const p = await abrirJanela(browser, base, null, 'settings');
+    await p.setViewportSize({ width: 980, height: 600 });
+    await p.mouse.move(600, 350);
+    await p.mouse.wheel(0, 2000);
+    await p.waitForFunction(() => document.querySelector('main').scrollTop > 0, null, { timeout: 3000 })
+      .catch(() => { throw new Error('a roda do mouse não rolou a área principal'); });
+    const rodape = await p.locator('.rodape').boundingBox();
+    conferir(rodape.y + rodape.height <= 600, `o rodapé saiu da janela: termina em ${rodape.y + rodape.height}`);
+    await p.close();
+  });
+
   console.log('\npop-up do atalho:');
 
   // O TESTE MAIS IMPORTANTE DESTE ARQUIVO.
@@ -517,6 +532,17 @@ async function main() {
 
     await p.emitir('state.changed', { from: 'recording', to: 'transcribing', cycleId: 'c1', mode: 'prose' });
     await p.waitForFunction(() => document.getElementById('overlay-text').textContent === 'Transcrevendo...');
+    await p.close();
+  });
+
+  // A frase de repouso aparece logo depois da colagem, junto do "pop": ela
+  // encerra o ciclo, e não convida a falar.
+  await teste('o pop-up em repouso diz "Pronto"', async () => {
+    const p = await abrirPopup(browser, base);
+    conferirIgual(await p.locator('#overlay-text').textContent(), 'Pronto', 'texto ao abrir');
+    await p.emitir('state.changed', { from: 'injecting', to: 'idle', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'idle');
+    conferirIgual(await p.locator('#overlay-text').textContent(), 'Pronto', 'texto em idle');
     await p.close();
   });
 

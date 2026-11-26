@@ -213,8 +213,18 @@ jobs:
 
       # -H windowsgui e o que o build de release usa (scripts/build.ps1): sem
       # ele o app de janela abriria um console preto junto.
-      - name: go build -tags wails (como no release)
-        run: go build -tags wails -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak.exe ./cmd/lunna-speak
+      - name: go build -tags desktop,production,wails (como no build.ps1)
+        run: go build -tags desktop,production,wails -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak.exe ./cmd/lunna-speak
+
+      # Sem `desktop,production` o build TAMBEM passa: o Wails compila no lugar
+      # do app um stub que so mostra uma caixa de erro. A unica forma de pegar
+      # isso sem abrir a janela e procurar a mensagem no binario (ADR-013).
+      - name: conferir que o Wails nao embutiu o stub de tags ausentes
+        run: |
+          if grep -aq 'Wails applications will not build without' /tmp/lunna-speak.exe; then
+            echo "o binario saiu sem as tags do Wails: ele so mostraria uma caixa de erro"
+            exit 1
+          fi
 
       # Confere os TRES fatos separadamente, e nao uma frase inteira do `file`:
       # a redacao muda entre versoes da ferramenta. Aqui saiu

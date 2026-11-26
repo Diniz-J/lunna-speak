@@ -14,6 +14,7 @@ um gatilho de revisão — a condição que faria valer a pena reabrir a discuss
 | [007](#adr-007--configuração-em-json-com-overrides-de-ambiente) | Config em JSON + `LUNNA_*` | aceita |
 | [008](#adr-008--push-to-talk-por-polling-e-não-por-hook-de-teclado) | Release do push-to-talk por polling | aceita |
 | [009](#adr-009--build-tags-em-vez-de-mocks-para-o-código-de-plataforma) | Build tags para código de plataforma | aceita |
+| [013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend) | App com janela por `go build`; raiz dos assets em `frontend` | aceita |
 
 ---
 
@@ -35,7 +36,9 @@ Estilos obrigatórios do pop-up, com o motivo de cada um:
 | `WS_EX_NOACTIVATE` | não ativa a janela ao aparecer — requisito duro |
 | `WS_EX_TOPMOST` | fica sobre a janela de destino |
 | `WS_EX_TOOLWINDOW` | fora do Alt+Tab e da barra de tarefas |
-| `WS_EX_LAYERED` | transparência |
+| `WS_EX_LAYERED` | opacidade, e leva o clique do `WS_EX_TRANSPARENT` até a janela de outro processo |
+| `WS_EX_TRANSPARENT` | o clique atravessa o pop-up (acrescentado pela medição do R-01) |
+| `WS_EX_NOREDIRECTIONBITMAP` | a janela não tem superfície própria, e a margem em volta do cartão fica transparente |
 | `WS_POPUP` | sem borda e sem barra de título |
 
 O documento do pop-up (`frontend/overlay/`) **não pode conter nada focável**
@@ -94,6 +97,42 @@ interativo**. Conteúdo focável dentro dele é ativado pelo clique apesar do
 `MA_NOACTIVATE` — medido comparando a mesma janela com e sem um controle
 `EDIT`. Portanto: nada focável no documento do overlay, e `WS_EX_TRANSPARENT`
 no estilo, para o clique atravessar para a janela de baixo.
+
+### Medido em 25/11/2026: o pop-up era um bloco branco
+
+**Contexto.** No primeiro uso real o pop-up apareceu como um retângulo branco e
+estático. A página carregava; o controle do WebView2, criado dentro de uma
+janela oculta, é que continuava **invisível** quando ela aparecia.
+
+Variantes comparadas na mesma máquina, com a janela de produção. "Clique
+atravessa" quer dizer que `WindowFromPoint` no centro do pop-up devolveu a
+janela de baixo; não é um clique real.
+
+| Variante | Desenha | Fundo transparente | Clique atravessa |
+|---|---|---|---|
+| como estava | não | não | sim |
+| `Hide`/`Show` ao fim da navegação | sim | não | sim |
+| o anterior + fundo do controle transparente | sim | não (aparece o pincel branco) | sim |
+| `NOREDIRECTIONBITMAP` **no lugar** de `LAYERED` | sim | sim | **não** |
+| **os dois estilos juntos** | sim | sim | sim |
+
+**Decisão.** Esconder e mostrar o controle uma vez, ao fim da primeira
+navegação; definir o fundo do controle com alfa zero; e acrescentar
+`WS_EX_NOREDIRECTIONBITMAP` mantendo `WS_EX_LAYERED`.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Trocar `LAYERED` por `NOREDIRECTIONBITMAP`, como o Wails faz na janela translúcida dele | a janela do Wails é clicável; no pop-up a troca fez o clique voltar a cair nele |
+| Chamar `Show` logo depois do `Navigate` | o contorno do Wails é ao **fim** da navegação, e foi esse o ponto medido; antes dele não testamos |
+| Desenhar sem WebView2 (GDI/Direct2D), como a referência de produto faz em Java2D | descartaria o documento do overlay e os testes dele para resolver algo que três ajustes resolveram |
+
+**Trade-offs.** Opacidade e transparência dependem de uma combinação de estilos
+que a documentação do WebView2 não promete: uma atualização do runtime pode
+mudar o resultado. A transparência **não tem teste automatizado** — o teste
+confere os estilos registrados e o controle visível, e o resto foi verificado
+olhando. Tema claro e segundo monitor não foram verificados.
 
 ## ADR-002 — whisper-server como processo filho via HTTP, em vez de cgo
 
@@ -749,3 +788,65 @@ testes existentes passavam por acidente — todos os exemplos de ditado técnico
 tinham texto *depois* do grupo, e o teste de limiar zero usava a anotação
 sozinha, onde os dois caminhos dão o mesmo resultado. Ver
 [TESTES.md](TESTES.md).
+
+---
+
+## ADR-013 — App com janela por `go build`, e a raiz dos assets montada em `frontend`
+
+**Contexto.** A primeira tentativa de abrir o app com janela numa máquina
+Windows encontrou cinco defeitos em sequência, cada um escondido pelo anterior.
+O CI estava verde em todos: ele compilava o app com janela e nunca o abria, e os
+testes de interface servem `frontend/` direto do disco, não o que o binário
+embute.
+
+| Sintoma | Causa |
+|---|---|
+| caixa *"Wails applications will not build without the correct build tags"* | o build passava só `-tags wails` |
+| `index.html not found` | o Wails usa como raiz a pasta onde acha um `index.html` e escolheu `main/`; o middleware então pedia `main/main/index.html` |
+| CSS e ponte da janela respondendo 404 | `shared/` ficava fora dessa raiz |
+| ícones ausentes | `shared/icons.js` não estava no `go:embed` |
+| `CoInitialize has not been called`, e o pop-up preso | o COM vale por thread, e a do pop-up nunca o inicializava |
+| processo encerrado com `0x8007139F` | as duas janelas usavam a mesma pasta do WebView2 com opções diferentes |
+
+**Decisão.**
+
+1. O app com janela é compilado por `go build -tags desktop,production,wails`,
+   no `build.ps1` e no CI. O CI reprova o binário que contiver a mensagem do
+   stub do Wails.
+2. `frontend.JanelaPrincipal()` entrega à janela principal um `fs.FS` com
+   `main/` na raiz e `shared/` no mesmo lugar. Um teste segue cada `href`, `src`
+   e `import` das duas páginas sobre a árvore **embutida**, sem a tag `wails`.
+3. A thread do pop-up chama `CoInitializeEx` em apartamento de thread única.
+4. O pop-up guarda os dados do WebView2 em `webview2-popup`, separado de
+   `webview2`.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| CLI do Wails (`wails build`) | exige `wails.json` e a estrutura de projeto dele, que o repositório não tem, e mais uma ferramenta com versão para fixar |
+| Manter o middleware e corrigir só o caminho | o Wails já trocou a raiz antes de o middleware rodar; `shared/` continuaria inacessível |
+| Mover o HTML da janela para a raiz de `frontend/` | mistura os arquivos de uma janela com a pasta que as duas dividem, e obriga a mexer no arcabouço dos testes de interface |
+| Passar ao pop-up os mesmos argumentos que o Wails usa | acopla o pop-up a um detalhe interno do Wails: uma atualização que mude os argumentos volta a derrubar o app |
+
+**Trade-offs.**
+
+- Sem o CLI, o executável sai **sem manifesto, ícone e metadados de versão**, que
+  [RELEASE.md](RELEASE.md) conta como mitigação do SmartScreen. Precisa ser
+  resolvido antes de publicar um release.
+- Duas pastas do WebView2 significam dois grupos de processos do navegador. O
+  consumo extra de memória não foi medido.
+- A verificação do CI pega a falta de `production`. Faltar só `desktop` passa:
+  nenhuma restrição de build do Wails v2.17.1 usa essa tag, que fica por ser a
+  que a documentação dele manda passar.
+- A pasta separada **não tem teste automatizado**: a recusa só aparece com as
+  duas janelas abertas no mesmo processo, e foi verificada abrindo o app.
+
+**Ainda aberto.** O `go-webview2` encerra o processo em quase todo erro do
+controle, e quando o ambiente não sobe o `Embed` espera para sempre. O pop-up,
+portanto, **não é** opcional como o código pretende: uma falha dele pode travar a
+goroutine ou derrubar o app. O `release.yml` continua publicando o app sem
+janela e sem captura.
+
+**Revisar se.** O Wails atualizar a forma de escolher a raiz dos assets, ou o
+projeto passar a usar o CLI para empacotar.

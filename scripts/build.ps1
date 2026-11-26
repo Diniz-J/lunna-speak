@@ -6,8 +6,10 @@
   Tres alvos, por causa das tags de build (ver docs/DECISOES.md):
 
     (padrao)        nucleo headless + lunnactl, sem cgo
-    -Wails          app com janela (exige o CLI do Wails e WebView2)
+    -Wails          app com janela (exige WebView2 para rodar)
     -Malgo          inclui o adaptador de captura real (exige MinGW/gcc)
+
+  O app com janela sai por `go build`, sem o CLI do Wails (ADR-013).
 
   A versao e o commit entram por -ldflags, nunca hardcoded no codigo.
 #>
@@ -25,7 +27,9 @@ $commit = (git rev-parse --short HEAD 2>$null)
 if (-not $commit) { $commit = 'none' }
 
 $tags = @()
-if ($Wails) { $tags += 'wails' }
+# `desktop` e `production` sao exigidas pelo Wails: sem elas o executavel
+# compila e, ao abrir, so mostra uma caixa de erro.
+if ($Wails) { $tags += 'desktop', 'production', 'wails' }
 if ($Malgo) { $tags += 'malgo'; $env:CGO_ENABLED = '1' }
 $tagArg = if ($tags.Count) { @('-tags', ($tags -join ',')) } else { @() }
 
@@ -34,13 +38,8 @@ New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
 
 Write-Host "versao=$Version commit=$commit tags=$($tags -join ',')" -ForegroundColor Cyan
 
-if ($Wails) {
-  # O CLI do Wails cuida do empacotamento do frontend e do manifesto.
-  wails build @tagArg -ldflags $ldflags -o 'lunna-speak.exe'
-} else {
-  # -H windowsgui evita o console preto no app; o lunnactl mantem console.
-  go build @tagArg -ldflags "$ldflags -H windowsgui" -o 'dist\lunna-speak.exe' ./cmd/lunna-speak
-}
+# -H windowsgui evita o console preto no app; o lunnactl mantem console.
+go build @tagArg -ldflags "$ldflags -H windowsgui" -o 'dist\lunna-speak.exe' ./cmd/lunna-speak
 go build @tagArg -ldflags $ldflags -o 'dist\lunnactl.exe' ./cmd/lunnactl
 
 Write-Host 'binarios em dist\' -ForegroundColor Green

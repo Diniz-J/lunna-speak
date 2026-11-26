@@ -97,8 +97,12 @@ go build ./cmd/lunna-speak              # núcleo headless, sem cgo
 ```
 
 ```bash
-go build -tags wails ./cmd/lunna-speak  # app com janela (exige WebView2)
+go build -tags desktop,production,wails ./cmd/lunna-speak  # app com janela (exige WebView2)
 ```
+
+As três tags andam juntas: sem `desktop,production` o executável compila, mas só
+mostra uma caixa de erro
+([ADR-013](docs/DECISOES.md#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend)).
 
 ```bash
 go build -tags malgo ./...              # inclui a captura real (exige compilador C)

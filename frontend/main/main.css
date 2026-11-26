@@ -104,6 +104,9 @@ body.janela { height: 100vh; overflow: hidden; }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Sem isto a linha do grid cresce com o conteudo, o body corta o excesso e
+     a area principal nunca tem o que rolar. */
+  min-height: 0;
   background: var(--bg);
   background-image: var(--luar);
 }

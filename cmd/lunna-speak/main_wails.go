@@ -18,7 +18,6 @@ package main
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"path/filepath"
 	"sync"
 	"time"
@@ -63,8 +62,7 @@ func runApp(ctx context.Context, a *bootstrap.App) error {
 		HideWindowOnClose: true,
 
 		AssetServer: &assetserver.Options{
-			Assets:     frontend.Assets,
-			Middleware: rotaDaJanelaPrincipal,
+			Assets: frontend.JanelaPrincipal(),
 		},
 
 		Bind: []any{a.Service},
@@ -96,25 +94,6 @@ func aparenciaDe(cfg config.Config) overlay.UISettings {
 		ShowWaveform: cfg.UI.Overlay.ShowWaveform,
 		ShowText:     cfg.UI.Overlay.ShowText,
 	}
-}
-
-// rotaDaJanelaPrincipal serve a janela principal na raiz.
-//
-// O servidor de assets do Wails procura index.html na RAIZ do FS, e a janela
-// principal mora em main/index.html -- porque o pop-up e um segundo documento
-// e os dois dividem shared/ (ver frontend/README.md). Reescrever "/" aqui
-// mantem essa estrutura; a alternativa seria mover o HTML para a raiz e
-// separa-lo do seu proprio CSS e JS.
-func rotaDaJanelaPrincipal(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			r2 := r.Clone(r.Context())
-			r2.URL.Path = "/main/index.html"
-			next.ServeHTTP(w, r2)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // ponte amarra o ciclo de vida do nucleo ao da janela.
@@ -180,8 +159,12 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 		Position:  cfg.UI.Overlay.Position,
 		Opacity:   cfg.UI.Overlay.Opacity,
 		HideDelay: time.Duration(cfg.UI.Overlay.HideDelayMillis) * time.Millisecond,
-		DataPath:  filepath.Join(p.app.DataDir, "webview2"),
-		UI:        aparenciaDe(cfg),
+		// Pasta PROPRIA, e nao a da janela principal. O WebView2 recusa dois
+		// ambientes com opcoes diferentes sobre a mesma pasta (0x8007139F), e o
+		// Wails cria o dele com argumentos que o pop-up nao passa. Essa recusa
+		// derruba o processo inteiro (ADR-013).
+		DataPath: filepath.Join(p.app.DataDir, "webview2-popup"),
+		UI:       aparenciaDe(cfg),
 		OnError: func(err error) {
 			p.app.Logger.Warn("pop-up do ditado", slog.Any("erro", err))
 		},
