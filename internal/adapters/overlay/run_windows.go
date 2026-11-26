@@ -111,6 +111,24 @@ func (o *Overlay) montarWebView(j *janela, assets *AssetServer) (*edge.Chromium,
 	// %LOCALAPPDATA% sob o nome do executavel, e desinstalar deixaria lixo.
 	c.DataPath = o.opts.DataPath
 
+	// O controle nasce dentro de uma janela oculta e continua INVISIVEL quando
+	// ela aparece: o usuario ve so o fundo da janela, um bloco branco. Esconder e
+	// mostrar o controle ao fim da primeira navegacao o acorda; e o contorno que
+	// o proprio Wails aplica (MicrosoftEdge/WebView2Feedback#1077).
+	acordado := false
+	c.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		if acordado {
+			return
+		}
+		acordado = true
+		if err := c.Hide(); err != nil {
+			o.erro(domain.Wrap("overlay.webview", "nao foi possivel esconder o controle do pop-up", err))
+		}
+		if err := c.Show(); err != nil {
+			o.erro(domain.Wrap("overlay.webview", "nao foi possivel mostrar o controle do pop-up", err))
+		}
+	}
+
 	if !c.Embed(j.hwnd) {
 		return nil, domain.Wrap("overlay.webview",
 			"o WebView2 Runtime nao esta instalado ou nao pode ser carregado; o pop-up nao vai aparecer",
