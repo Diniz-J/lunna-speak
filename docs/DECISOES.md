@@ -1232,3 +1232,43 @@ em Windows 11 ela funciona, e em Windows 10 nada piora.
 
 **Gatilho de revisão:** o Wails corrigir o limite de versão, ou o app passar a
 ter barra de título própria por outro motivo.
+
+---
+
+## ADR-017 — Instância única por mutex nomeado, antes do `bootstrap`
+
+**Contexto.** Nada impedia abrir o app duas vezes, e fechar a janela só a
+esconde (`HideWindowOnClose`). Reabrir era o caminho natural para ter a janela
+de volta, e cada reabertura criava um processo com o próprio `whisper-server`.
+Foram encontradas **cinco** instâncias numa máquina de 12 GB, somando 5,6 GB de
+memória confirmada só nos motores. O efeito disso na latência não foi
+demonstrado: num teste curto, cinco motores carregados não mudaram a mediana e
+atrasaram apenas o primeiro pedido, em cerca de 0,6 s.
+
+**Decisão.** `internal/adapters/instancia` toma um mutex nomeado
+(`Local\lunna-speak`) no `main`, **antes** do `bootstrap`. A segunda abertura
+sinaliza um evento nomeado, cede o direito de primeiro plano
+(`AllowSetForegroundWindow`) e sai com sucesso. A primeira, no build com
+janela, responde com `WindowShow`; no headless, o sinal é ignorado.
+
+**Alternativas rejeitadas.**
+
+- `SingleInstanceLock` do Wails: só age dentro do `wails.Run`, depois que o
+  `bootstrap` já iniciou o motor, então a segunda abertura começaria a carregar
+  o modelo antes de sair. Ele também encerra com `os.Exit`, sem rodar os
+  `defer`, e não cobre o headless.
+- Mutex sem aviso: a segunda abertura sairia calada, e quem escondeu a janela
+  no X ficaria sem como trazê-la de volta.
+- Arquivo de trava: sobra no disco depois de uma queda e exige decidir se o
+  dono ainda vive. O mutex o Windows libera sozinho.
+
+**Trade-offs.**
+
+- Win32 escrito à mão para algo que o framework oferece em parte.
+- A trava vale por sessão de usuário e ignora `--data-dir`: duas cópias com
+  dados diferentes não rodam juntas.
+- Uma instância travada impede abrir outra até ser encerrada no Gerenciador de
+  Tarefas.
+- O ciclo "esconder, reabrir, minimizar" foi conferido no executável com um
+  script descartável; o teste automatizado cobre a trava e o aviso, não a
+  ligação com a janela.

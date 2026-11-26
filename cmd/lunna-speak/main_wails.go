@@ -44,8 +44,8 @@ import (
 // dono do laco principal, entao o nucleo nao pode ser iniciado antes dele.
 // Quem inicia e OnStartup, que o Wails chama com um ctx proprio -- e esse ctx
 // e obrigatorio para runtime.EventsEmit. Sem ele nao ha como falar com o JS.
-func runApp(ctx context.Context, a *bootstrap.App) error {
-	p := &ponte{app: a, ctxPai: ctx}
+func runApp(ctx context.Context, a *bootstrap.App, chamados <-chan struct{}) error {
+	p := &ponte{app: a, ctxPai: ctx, chamados: chamados}
 
 	erro := wails.Run(&options.App{
 		Title:  "lunna-speak",
@@ -126,6 +126,8 @@ type ponte struct {
 	app *bootstrap.App
 	// ctxPai carrega o cancelamento por SIGINT/SIGTERM vindo do main.
 	ctxPai context.Context
+	// chamados avisa que o app foi aberto de novo (ver ADR-017).
+	chamados <-chan struct{}
 
 	cancelar context.CancelFunc
 	// popup e o pop-up do atalho. Nulo ate aoIniciar montar.
@@ -150,6 +152,18 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 	go func() {
 		<-ctx.Done()
 		wailsruntime.Quit(ctxWails)
+	}()
+
+	// Abrir o app de novo traz de volta a janela que o X escondeu.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-p.chamados:
+				wailsruntime.WindowShow(ctxWails)
+			}
+		}
 	}()
 
 	go func() { p.erros <- p.app.Hotkeys.Run(ctx) }()

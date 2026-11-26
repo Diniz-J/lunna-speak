@@ -20,7 +20,10 @@ import (
 // o bombeamento de mensagens do Win32 (atalhos), o orquestrador, o dreno de
 // eventos e a retencao do historico. A primeira que falhar termina o programa;
 // nenhuma delas tem permissao de vazar depois do cancelamento.
-func runApp(ctx context.Context, a *bootstrap.App) error {
+//
+// O canal de chamados e ignorado: sem janela, nao ha o que mostrar quando o
+// app e aberto de novo.
+func runApp(ctx context.Context, a *bootstrap.App, _ <-chan struct{}) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
