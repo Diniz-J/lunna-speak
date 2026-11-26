@@ -469,6 +469,21 @@ async function main() {
     await p.close();
   });
 
+  // A janela é redimensionável e várias telas passam da altura dela. Sem altura
+  // mínima zero, a coluna cresce com o conteúdo, o body corta o excesso e nada
+  // rola: o fim das configurações ficava inalcançável.
+  await teste('uma tela mais alta que a janela rola, e o rodapé fica à vista', async () => {
+    const p = await abrirJanela(browser, base, null, 'settings');
+    await p.setViewportSize({ width: 980, height: 600 });
+    await p.mouse.move(600, 350);
+    await p.mouse.wheel(0, 2000);
+    await p.waitForFunction(() => document.querySelector('main').scrollTop > 0, null, { timeout: 3000 })
+      .catch(() => { throw new Error('a roda do mouse não rolou a área principal'); });
+    const rodape = await p.locator('.rodape').boundingBox();
+    conferir(rodape.y + rodape.height <= 600, `o rodapé saiu da janela: termina em ${rodape.y + rodape.height}`);
+    await p.close();
+  });
+
   console.log('\npop-up do atalho:');
 
   // O TESTE MAIS IMPORTANTE DESTE ARQUIVO.
