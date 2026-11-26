@@ -21,5 +21,5 @@ import "embed"
 //
 //go:embed main/index.html main/main.css main/main.js
 //go:embed overlay/index.html overlay/overlay.css overlay/overlay.js overlay/webview2-shim.js
-//go:embed shared/base.css shared/bridge.js
+//go:embed shared/base.css shared/bridge.js shared/icons.js
 var Assets embed.FS
