@@ -182,3 +182,37 @@ func TestUISettingsViajaComOsNomesQueOJSEspera(t *testing.T) {
 		}
 	}
 }
+
+// O pop-up em telas com escala.
+//
+// Ate o executavel ganhar manifest (ADR-015) o processo era DPI-unaware e o
+// Windows esticava a janela sozinho; com o manifest, quem escala e o app.
+func TestEscalarPorDpi(t *testing.T) {
+	base := Size{W: 440, H: 132}
+	casos := []struct {
+		nome    string
+		tamanho Size
+		dpi     int
+		quer    Size
+	}{
+		{"100% nao mexe", base, 96, Size{W: 440, H: 132}},
+		{"125%", base, 120, Size{W: 550, H: 165}},
+		{"150%", base, 144, Size{W: 660, H: 198}},
+		{"175%", base, 168, Size{W: 770, H: 231}},
+		// Este caso e o que separa arredondar de truncar: 132 * 100/96 da
+		// 137,5. Truncando sairia 137, e a borda arredondada do cartao
+		// denuncia um pixel faltando.
+		{"arredonda, nao trunca", Size{W: 440, H: 132}, 100, Size{W: 458, H: 138}},
+		// A origem do DPI e uma chamada Win32 que pode falhar. Cair no
+		// tamanho logico e o comportamento de antes do manifest.
+		{"dpi zero cai em 96", base, 0, Size{W: 440, H: 132}},
+		{"dpi negativo cai em 96", base, -144, Size{W: 440, H: 132}},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			if got := escalarPorDpi(c.tamanho, c.dpi); got != c.quer {
+				t.Errorf("escalarPorDpi(%v, %d) = %v, quer %v", c.tamanho, c.dpi, got, c.quer)
+			}
+		})
+	}
+}

@@ -20,6 +20,7 @@ um gatilho de revisão — a condição que faria valer a pena reabrir a discuss
 | [013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend) | App com janela por `go build`; raiz dos assets em `frontend` | aceita |
 | [014](#adr-014--o-encoder-vai-do-tamanho-do-áudio-e-threads-é-do-processo) | Encoder do tamanho do áudio; `threads` é do processo | aceita |
 | [015](#adr-015--ícone-manifest-e-metadados-num-syso-commitado) | Ícone, manifest e metadados num `.syso` commitado | aceita |
+| [016](#adr-016--a-barra-de-título-segue-uitheme-com-a-paleta-conferida-contra-o-css) | Barra de título segue `ui.theme` | aceita |
 
 ---
 
@@ -1103,6 +1104,33 @@ Dois ficaram **deliberadamente de fora**:
   janelas elevadas) e exige binário assinado em diretório seguro. Sem
   certificado, o Windows recusa iniciar o processo.
 
+### A consequência que o manifest trouxe: o pop-up encolhia
+
+Tornar o processo DPI-aware não é só ganhar nitidez — é **assumir** a conta que
+o Windows fazia sozinho.
+
+| | antes (DPI-unaware) | depois (per-monitor v2) |
+|---|---|---|
+| janela principal | 980×640 lógicos, esticados pelo SO · borrada | o Wails chama `SetSize` → `scaleWithWindowDPI` · nítida |
+| pop-up | 440×132 lógicos, esticados pelo SO · borrado, **tamanho certo** | 440×132 **físicos** · nítido, **um terço menor a 150%** |
+
+A janela principal estava coberta: o `winc` já escalava, e com o processo
+DPI-unaware `GetWindowDPI` devolvia 96, então aquela conta era um no-op que
+passou a valer sozinha. O pop-up é janela Win32 nossa (ADR-001) e não tinha
+conta nenhuma.
+
+Por isso `escalarPorDpi` entrou junto, e o tamanho é recalculado **a cada
+exibição**, não fixado na criação: o `j.tamanho` passou a ser lógico, e o
+físico sai do DPI do monitor sob o cursor — que é outro quando a pessoa muda
+de tela (R-17). O `GetDpiForMonitor` sai do **mesmo `HMONITOR`** que a área
+útil, e não de uma segunda chamada, porque o cursor pode andar no meio.
+
+O WebView2 não precisa de ajuda por dentro: ele detecta a escala do monitor e
+aplica em `RasterizationScale`, então o documento continua medindo 440×132 em
+pixels de CSS. O que ele **não** faz é reposicionar o controle quando a janela
+hospedeira muda de tamanho — daí `mostrar` devolver se o tamanho mudou, para
+quem chama pedir `Resize()`.
+
 ### O que isto não cobre
 
 - **ARM64.** O sufixo `_windows_amd64` é o que mantém o `.syso` fora do build
@@ -1117,3 +1145,76 @@ Dois ficaram **deliberadamente de fora**:
   PNG — mas isso é inferência, não verificação. Se o ISCC recusar, o passo
   "Empacotar instalador" falha de forma barulhenta, no release, e a saída é
   apagar a linha `SetupIconFile`.
+
+
+---
+
+## ADR-016 — A barra de título segue `ui.theme`, com a paleta conferida contra o CSS
+
+**Contexto.** A janela do Wails estava com `Theme` em `SystemDefault`, que é o
+valor zero. Então a barra de título nativa seguia o Windows enquanto o
+**conteúdo** seguia `ui.theme`: com o sistema no claro e `ui.theme = "dark"`, a
+janela abria com barra clara e corpo escuro.
+
+**Decisão.** `internal/adapters/wintheme` traduz `ui.theme` para o `Theme` e o
+`CustomTheme` do Wails, que aplica as cores por `DwmSetWindowAttribute`
+(`DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`, `DWMWA_BORDER_COLOR`). Não há Win32
+escrito à mão aqui — o framework já faz a chamada.
+
+| | barra | texto | borda |
+|---|---|---|---|
+| ativa | `--bg` | `--fg` | `--border-strong` |
+| inativa | `--bg` | `--fg-subtle` | `--border` |
+
+**A cor da barra não muda com o foco**; quem muda é o texto, como o próprio
+Windows faz. Uma barra que troca de cor ao perder o foco chama mais atenção que
+a janela que acabou de ganhá-lo. A borda é o sinal de foco que sobra.
+
+### Os doze campos, e por que nenhum pode ficar em branco
+
+O `ThemeSettings` tem doze campos: claro/escuro × ativo/inativo × barra/texto/
+borda. O Wails escolhe o par a cada mudança de foco — inclusive quando `Modo`
+devolve `SystemDefault`, caso em que só o registro do Windows decide.
+
+Deixar um campo em branco **não** significa "padrão": zero é **preto**. O valor
+do DWM para "deixe como estava" é `0xFFFFFFFF`. Seis campos `Inactive` zerados
+dariam uma barra preta toda vez que a janela perdesse o foco — e só aí, que é
+justamente quando ninguém está olhando para ela. Um teste reprova se algum
+campo for zero.
+
+### O pacote não tem build tag, e isso é de propósito
+
+`wails/v2/pkg/options/windows` é só declaração de tipos: sem restrição de
+plataforma e sem cgo (conferido compilando em Linux). Atrás da tag `wails` o
+código ficaria onde o CI só faz build cruzado e **não roda teste**. Fora dela,
+os testes rodam no job de sempre.
+
+### A duplicação da paleta é segurada por teste
+
+As cores são literais em Go, e `base.css` diz que ele é a única fonte da
+paleta — logo isto é uma segunda fonte. É o tipo de divergência que ninguém
+percebe, porque a barra de título é nativa: não aparece em teste de interface
+nem em captura de tela.
+
+O que torna a duplicação segura é o teste, que **lê `base.css` do embed** (o
+arquivo que vai no binário) e confere cada campo contra o token
+correspondente. Mudar a paleta no CSS sem mudar no Go reprova. O teste também
+exige que cada seletor apareça **uma** vez: se um dia houver dois blocos
+`:root`, ele para em vez de dar um veredito sobre o bloco errado.
+
+### Onde isto não vai funcionar: Windows 10
+
+O Wails libera as cores customizadas a partir do build **17763** (Windows 10
+1809), e isso está errado: `DWMWA_CAPTION_COLOR` só existe no **Windows 11**
+(build 22000). Em Windows 10 o `DwmSetWindowAttribute` falha, e o Wails
+**descarta o erro** (`if ret != 0 { _ = err }`): a barra continua a do sistema,
+sem nenhum aviso.
+
+Não há contorno barato. Pintar a barra em Windows 10 exigiria janela sem
+moldura com barra desenhada em HTML, e junto vêm arrastar, maximizar, menu de
+sistema, snap layouts e o botão de fechar — tudo reimplementado. Fica
+registrado em `docs/RISCOS.md`, R-18, e não é motivo para desfazer a mudança:
+em Windows 11 ela funciona, e em Windows 10 nada piora.
+
+**Gatilho de revisão:** o Wails corrigir o limite de versão, ou o app passar a
+ter barra de título própria por outro motivo.

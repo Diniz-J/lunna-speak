@@ -333,7 +333,8 @@ estáveis há várias versões do `whisper.cpp` (`--model`, `--host`, `--port`,
 | R-14 | `modernc.org/sqlite` ser lento com histórico grande | 1 inserção por ditado; FTS5 é o próximo passo (ADR-005) |
 | R-15 | Perda de eventos de UI sob carga | política de backpressure testada; `CriticalLoss()` exposto no diagnóstico |
 | R-16 | Múltiplas instâncias do app concorrendo pelo atalho | **pendente:** falta mutex nomeado no boot (ver Q-05) |
-| R-17 | Monitores com DPI diferente desalinharem o pop-up | `near-cursor` precisa de DPI por monitor; `bottom-center` é o padrão seguro |
+| R-17 | Monitores com DPI diferente desalinharem o pop-up | **mitigado:** desde o manifest (ADR-015) o tamanho é recalculado a cada exibição, pelo DPI do monitor sob o cursor |
+| R-18 | Barra de título colorida não funcionar em Windows 10 | `DWMWA_CAPTION_COLOR` só existe no Windows 11; o Wails libera a partir do build 17763 e **engole o erro** — a barra fica a do sistema, sem aviso (ADR-016) |
 
 ---
 

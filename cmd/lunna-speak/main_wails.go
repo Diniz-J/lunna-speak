@@ -30,6 +30,7 @@ import (
 
 	"github.com/Diniz-J/lunna-speak/frontend"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/overlay"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/wintheme"
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
 	"github.com/Diniz-J/lunna-speak/internal/config"
 	"github.com/Diniz-J/lunna-speak/internal/domain"
@@ -75,6 +76,13 @@ func runApp(ctx context.Context, a *bootstrap.App) error {
 			// escreve cache e cookies em %LOCALAPPDATA% sob o nome do
 			// executavel, e uma desinstalacao deixaria lixo para tras.
 			WebviewUserDataPath: filepath.Join(a.DataDir, "webview2"),
+
+			// A barra de titulo segue `ui.theme`, e nao o Windows. Antes
+			// disto ela ficava em SystemDefault enquanto o CONTEUDO seguia a
+			// config: com o sistema no claro e ui.theme="dark", a janela saia
+			// com barra clara e corpo escuro. Ver ADR-016.
+			Theme:       wintheme.Modo(a.Store.Current().UI.Theme),
+			CustomTheme: wintheme.Cores(),
 		},
 	})
 	if erro != nil {
@@ -93,6 +101,23 @@ func aparenciaDe(cfg config.Config) overlay.UISettings {
 		Theme:        cfg.UI.Theme,
 		ShowWaveform: cfg.UI.Overlay.ShowWaveform,
 		ShowText:     cfg.UI.Overlay.ShowText,
+	}
+}
+
+// aplicarTemaDaJanela manda a barra de titulo nativa seguir `ui.theme`.
+//
+// As tres funcoes do runtime do Wails acabam na MESMA Window.SetTheme, que
+// marca o tema como alterado e reaplica o CustomTheme inteiro -- inclusive
+// quando o modo escolhido e SystemDefault, caso em que quem decide entre
+// claro e escuro e o registro do Windows. Por isso basta chamar uma delas.
+func (p *ponte) aplicarTemaDaJanela(ctxWails context.Context) {
+	switch wintheme.Modo(p.app.Store.Current().UI.Theme) {
+	case windows.Dark:
+		wailsruntime.WindowSetDarkTheme(ctxWails)
+	case windows.Light:
+		wailsruntime.WindowSetLightTheme(ctxWails)
+	default:
+		wailsruntime.WindowSetSystemDefaultTheme(ctxWails)
 	}
 }
 
@@ -237,8 +262,15 @@ func (p *ponte) encaminharEventos(ctx, ctxWails context.Context) error {
 				wailsruntime.EventsEmit(ctxWails, ev.Type, ev.Payload)
 				// A config mudou em alguma janela. Sem isto o pop-up ficaria
 				// no tema anterior ate o app reiniciar.
-				if ev.Type == uibridge.EventConfigChanged && p.popup != nil {
-					p.popup.SetUI(aparenciaDe(p.app.Store.Current()))
+				if ev.Type == uibridge.EventConfigChanged {
+					if p.popup != nil {
+						p.popup.SetUI(aparenciaDe(p.app.Store.Current()))
+					}
+					// E a barra de titulo nativa tambem: ela nao e HTML, logo
+					// nao muda quando o documento troca de data-theme. Sem
+					// esta linha, trocar o tema nas configuracoes deixaria a
+					// barra no tema anterior ate reiniciar o app.
+					p.aplicarTemaDaJanela(ctxWails)
 				}
 				// O pop-up e a outra consumidora dos MESMOS eventos. Ele
 				// decide sozinho quando aparecer e sumir, a partir de

@@ -196,7 +196,8 @@ Saíram desta lista: `whisper.binaryPath` (o padrão
 `hotkeys.minHoldMs`, `history.retentionDays`
 (`internal/app/retention.go`),
 `ui.theme` / `ui.overlay.showWaveform` / `ui.overlay.showText` (aplicados nas
-duas janelas) e `post.dropHallucinations` / `post.noSpeechThreshold`
+duas janelas, e desde o ADR-016 o `ui.theme` manda também na **barra de título
+nativa** — em Windows 11; ver R-18) e `post.dropHallucinations` / `post.noSpeechThreshold`
 (`internal/adapters/postproc/hallucination`).
 
 ## Variáveis de ambiente
