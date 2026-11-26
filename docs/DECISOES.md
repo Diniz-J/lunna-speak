@@ -558,6 +558,38 @@ num repositório — ainda mais num que se propõe a documentar decisões. A
 geometria fica registrada aqui, e o protótipo fica no histórico do Git, que é
 onde protótipo descartado mora.
 
+### Correção — a barra de rolagem fina pedia o contrário do que estava escrito
+
+A regra era uma linha, e parecia resolvida:
+
+```css
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+```
+
+Ela faz a barra ficar fina, e no Windows o Chromium desenha **botões de seta**
+nas pontas dessa barra fina. A correção óbvia seria acrescentar
+`::-webkit-scrollbar-button { display: none }` — e não funciona: quando
+`scrollbar-width` ou `scrollbar-color` estão definidos, o Chromium **ignora
+todos os pseudo-elementos `::-webkit-scrollbar`**. Os dois mecanismos são
+mutuamente exclusivos.
+
+Ou seja, a linha que existia para deixar a barra discreta era exatamente o que
+impedia tirar as setas dela. Ela saiu, e o controle passou todo para os
+pseudo-elementos. Não há ramo para Firefox porque não há Firefox: o app é só
+WebView2 ([ADR-001](#adr-001--windows-primeiro-wails--whispercpp-local)).
+
+**O que se perde, e é deliberado.** A barra customizada do Chromium não é
+sobreposta: ela não se auto-oculta como a Fluent do Windows 11 e reserva os
+10 px no layout. A troca é uma barra fina sempre visível e previsível, sem
+setas, em lugar de uma que aparece e desaparece com setas que ninguém usa.
+
+**O teste afirma o CSS, não o pixel**, e isso também é medido, não suposto: num
+Chromium headless as barras são sobrepostas e reservam 0 px de layout — com
+`thin`, com os pseudo-elementos e sem nada. Certo e errado dão o mesmo número,
+então um teste de geometria não reprovaria nada. O que quebra em silêncio é
+alguém reintroduzir `scrollbar-width`, desligando o bloco inteiro sem erro
+nenhum, e é isso que os dois testes em `scripts/test-ui.mjs` pegam.
+
 ---
 
 ## ADR-011 — O motor fixo na v1.9.2, achatado em `engine\`, ao lado do executável

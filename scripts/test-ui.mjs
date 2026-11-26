@@ -991,6 +991,64 @@ async function main() {
     await p.close();
   });
 
+  // --- barra de rolagem ---
+  //
+  // POR QUE ESTE TESTE AFIRMA CSS E NAO PIXEL. Medi: num Chromium headless as
+  // barras sao sobrepostas e reservam 0px de layout -- com `scrollbar-width:
+  // thin`, com os ::-webkit-scrollbar e sem nada. Certo e errado dao o mesmo
+  // numero, entao um teste de geometria aqui nao reprovaria nada. O que DA
+  // para afirmar, e e exatamente o que quebra em silencio, e o contrato das
+  // regras. Ver docs/TESTES.md.
+  //
+  // A armadilha: `scrollbar-width` ou `scrollbar-color` em QUALQUER regra faz
+  // o Chromium ignorar todos os pseudo-elementos. Quem reintroduzir uma
+  // daquelas propriedades desliga o bloco inteiro sem erro nenhum -- a barra
+  // volta a ter setas e ninguem fica sabendo.
+  const regrasDeRolagem = (p) => p.evaluate(() => {
+    const achatadas = [];
+    for (const folha of document.styleSheets) {
+      // Folha de outra origem lancaria em cssRules; as nossas sao locais.
+      let regras;
+      try { regras = folha.cssRules; } catch { continue; }
+      for (const r of regras) {
+        if (!r.selectorText || !r.style) continue;
+        achatadas.push({
+          seletor: r.selectorText,
+          largura: r.style.getPropertyValue('scrollbar-width'),
+          cor: r.style.getPropertyValue('scrollbar-color'),
+          display: r.style.getPropertyValue('display'),
+        });
+      }
+    }
+    return achatadas;
+  });
+
+  await teste('nenhuma folha define scrollbar-width ou scrollbar-color', async () => {
+    // As duas janelas: shared/base.css vale para ambas, mas main.css e
+    // overlay.css tambem poderiam reintroduzir a propriedade.
+    const janelas = [
+      ['janela', () => abrirJanela(browser, base, null, null)],
+      ['pop-up', () => abrirPopup(browser, base)],
+    ];
+    for (const [nome, abrir] of janelas) {
+      const p = await abrir();
+      const culpadas = (await regrasDeRolagem(p))
+        .filter((r) => r.largura || r.cor)
+        .map((r) => `${r.seletor} { scrollbar-width: ${r.largura}; scrollbar-color: ${r.cor} }`);
+      await p.close();
+      conferirIgual(culpadas, [], `${nome}: estas regras desligam os ::-webkit-scrollbar`);
+    }
+  });
+
+  await teste('as setas da barra de rolagem estão desligadas', async () => {
+    const p = await abrirJanela(browser, base, null, null);
+    const botao = (await regrasDeRolagem(p))
+      .find((r) => r.seletor.includes('::-webkit-scrollbar-button'));
+    await p.close();
+    conferir(botao, 'a regra ::-webkit-scrollbar-button deveria existir em shared/base.css');
+    conferirIgual(botao.display, 'none', 'as setas deveriam estar com display: none');
+  });
+
   await browser.close();
   srv.close();
 

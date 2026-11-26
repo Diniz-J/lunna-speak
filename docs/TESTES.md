@@ -688,6 +688,32 @@ testes verificam, e a revisão visual deixaria de valer como revisão.
 de CSS sem apontar defeito real; o que vale verificar aqui é comportamento. A
 aparência continua sendo item de conferência manual.
 
+### Barra de rolagem: o contrato das regras, e não a geometria
+
+Dois testes em `scripts/test-ui.mjs`:
+
+| teste | o que reprova |
+|---|---|
+| `nenhuma folha define scrollbar-width ou scrollbar-color` | qualquer regra, em qualquer folha das duas janelas, que reintroduza uma dessas propriedades |
+| `as setas da barra de rolagem estão desligadas` | a regra `::-webkit-scrollbar-button` ter sido apagada ou deixado de ser `display: none` |
+
+**Por que não há teste de geometria.** Foi medido, não suposto: num Chromium
+headless as barras são sobrepostas e reservam **0 px** de layout nas três
+configurações — `scrollbar-width: thin`, os `::-webkit-scrollbar` e nenhuma das
+duas. Certo e errado dão o mesmo número, que é a forma de falha que este
+documento já cataloga. Então o que se afirma é o contrato das regras; a
+aparência fica para conferência na máquina Windows.
+
+**O que o primeiro teste protege** é um desligamento silencioso: `scrollbar-width`
+ou `scrollbar-color` em qualquer regra faz o Chromium ignorar **todos** os
+pseudo-elementos `::-webkit-scrollbar`. Quem reintroduzir uma daquelas
+propriedades apaga o bloco inteiro sem nenhum erro, e as setas voltam
+([ADR-010](DECISOES.md#adr-010--identidade-visual-própria-em-tokens-css-sem-framework-nem-fonte-embutida)).
+
+As três mutações foram verificadas: devolver `scrollbar-width: thin`, trocar
+`display: none` por `display: block` e apagar a regra das setas. Cada uma
+reprova exatamente um dos dois testes.
+
 ### Testes da captura de áudio, com o backend nulo do miniaudio
 
 O adaptador de captura é o único código com cgo do projeto, atrás da tag
