@@ -41,6 +41,8 @@ jobs:
           fi
 
       - name: Testes
+        env:
+          LUNNA_TEST_INPUT: "1"
         run: go test ./... -count=1
 
       # TODO(release): quando o adaptador de captura estiver pronto, este passo

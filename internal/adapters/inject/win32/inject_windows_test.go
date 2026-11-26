@@ -5,6 +5,7 @@ package win32
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,16 @@ import (
 // Regra de cada teste aqui: quando o ambiente nao suporta a operacao, usar
 // t.Skip com o motivo — e nunca mascarar uma falha real como "ambiente".
 
+// exigeEntradaReal pula o teste que envia teclas ou mexe no clipboard de
+// verdade. Sao efeitos na sessao de quem esta usando a maquina (o "a🎙b" cai
+// na janela em foco), entao so rodam quando pedidos. O CI liga a variavel.
+func exigeEntradaReal(t *testing.T) {
+	t.Helper()
+	if os.Getenv("LUNNA_TEST_INPUT") != "1" {
+		t.Skip("envia teclas ou altera o clipboard; rode com LUNNA_TEST_INPUT=1")
+	}
+}
+
 func TestScanCodeResolveTeclasReais(t *testing.T) {
 	// Se MapVirtualKeyW nao estiver ligado direito, isto devolve zero e o
 	// Ctrl+V sai sem scancode — justamente o que sendCtrlV quer evitar.
@@ -41,6 +52,7 @@ func TestScanCodeResolveTeclasReais(t *testing.T) {
 // Windows aceita o cbSize do nosso struct INPUT. Se o layout estivesse errado,
 // SendInput recusaria a chamada e nada seria inserido.
 func TestSendInputAceitaOLayoutDoINPUT(t *testing.T) {
+	exigeEntradaReal(t)
 	// VK_F24: nenhuma aplicacao comum liga nada nela, entao mesmo que o runner
 	// tenha alguma janela em foco, o evento nao causa efeito visivel.
 	const vkF24 = 0x87
@@ -76,9 +88,9 @@ func TestFormatosRegistradosResolvem(t *testing.T) {
 //
 // O teste e educado por construcao: tira um snapshot antes, faz o que precisa,
 // e restaura no fim — que e exatamente o fluxo que o adaptador usa em
-// producao. Rodar `go test` numa maquina de trabalho nao deixa o clipboard
-// alterado.
+// producao, para devolver o clipboard como estava.
 func TestClipboardRoundTrip(t *testing.T) {
+	exigeEntradaReal(t)
 	inj := New()
 	ctx := context.Background()
 
@@ -117,6 +129,7 @@ func TestClipboardRoundTrip(t *testing.T) {
 // estava: "estava vazio antes do ditado" e um estado a preservar como outro
 // qualquer.
 func TestRestoreDeSnapshotVazioLimpaOClipboard(t *testing.T) {
+	exigeEntradaReal(t)
 	inj := New()
 	ctx := context.Background()
 
@@ -230,6 +243,7 @@ func TestFocusInfoOuTrazAlvoOuExplicaAAusencia(t *testing.T) {
 // para verificar que a sequencia de SendInput e aceita com texto que inclui
 // par surrogate.
 func TestTypeTextAceitaEmojiSemTocarOClipboard(t *testing.T) {
+	exigeEntradaReal(t)
 	inj := New()
 	ctx := context.Background()
 
