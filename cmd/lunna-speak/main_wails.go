@@ -30,6 +30,7 @@ import (
 
 	"github.com/Diniz-J/lunna-speak/frontend"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/overlay"
+	"github.com/Diniz-J/lunna-speak/internal/adapters/tray"
 	"github.com/Diniz-J/lunna-speak/internal/adapters/wintheme"
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
 	"github.com/Diniz-J/lunna-speak/internal/config"
@@ -132,6 +133,8 @@ type ponte struct {
 	cancelar context.CancelFunc
 	// popup e o pop-up do atalho. Nulo ate aoIniciar montar.
 	popup *overlay.Overlay
+	// bandejaFim fecha quando o icone da bandeja ja foi removido.
+	bandejaFim chan struct{}
 	// erros recebe o resultado das goroutines do nucleo. Buffer 4 para que
 	// nenhuma fique presa tentando reportar depois do encerramento.
 	erros chan error
@@ -217,6 +220,25 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 
 	go func() { p.erros <- p.encaminharEventos(ctx, ctxWails) }()
 
+	// Icone na bandeja: e por onde se encerra o app, ja que o X so esconde a
+	// janela (ADR-018). Falhar nao derruba o ditado.
+	p.bandejaFim = make(chan struct{})
+	go func() {
+		defer close(p.bandejaFim)
+		err := tray.Run(ctx, tray.Opcoes{
+			Dica:    "lunna-speak",
+			AoAbrir: func() { wailsruntime.WindowShow(ctxWails) },
+			AoSair:  func() { wailsruntime.Quit(ctxWails) },
+			AoErro: func(err error) {
+				p.app.Logger.Warn("icone na bandeja", slog.Any("erro", err))
+			},
+		})
+		if err != nil {
+			p.app.Logger.Warn("o icone na bandeja nao subiu; o ditado continua funcionando",
+				slog.Any("erro", err))
+		}
+	}()
+
 	p.app.Logger.Info("lunna-speak em execucao (janela)",
 		slog.String("atalho", p.app.Store.Current().Hotkeys.Dictate))
 }
@@ -241,6 +263,14 @@ func (p *ponte) esperarNucleo() error {
 			p.cancelar()
 		}
 	})
+	// Sair antes de a bandeja remover o icone deixaria um icone fantasma ate o
+	// mouse passar por cima. O prazo evita prender o encerramento.
+	if p.bandejaFim != nil {
+		select {
+		case <-p.bandejaFim:
+		case <-time.After(2 * time.Second):
+		}
+	}
 	if p.erros == nil {
 		return nil
 	}
