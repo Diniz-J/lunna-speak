@@ -65,13 +65,26 @@ function formatarData(iso) {
  * já chega em pt-BR pronto para exibir, e o frontend não escreve texto de erro
  * próprio (ver frontend/README.md).
  */
-function avisar(texto, tipo = 'info') {
+function avisar(texto, tipo = 'info', { fixo = false } = {}) {
   const barra = $('#status-bar');
   if (!barra) return;
   barra.dataset.tipo = tipo;
   barra.textContent = texto;
   barra.hidden = !texto;
+
+  clearTimeout(relogioDoAviso);
+  // Erro não some sozinho, para ninguém perder o motivo; sai ao trocar de aba.
+  // `fixo` é para andamento, que quem anunciou encerra. O resto é passageiro e
+  // não deve ficar parado no rodapé.
+  if (texto && tipo !== 'erro' && !fixo) {
+    relogioDoAviso = setTimeout(() => avisar(''), AVISO_SOME_EM_MS);
+  }
 }
+
+const AVISO_SOME_EM_MS = 5000;
+let relogioDoAviso;
+/** Id do modelo cuja troca o rodapé está acompanhando, ou null. */
+let trocaDeModelo = null;
 
 /** Extrai a mensagem exibível de um erro vindo da ponte. */
 function mensagemDeErro(err) {
@@ -150,6 +163,8 @@ function bloquearNavegacao() {
 
 function mostrarAba(nome) {
   if (navegacaoBloqueada) return;
+  // O erro era da tela que ficou para trás.
+  if ($('#status-bar')?.dataset.tipo === 'erro') avisar('');
   for (const a of abas) {
     const painel = document.getElementById(`tab-${a}`);
     const botao = document.querySelector(`.tabs button[data-tab="${a}"]`);
@@ -795,9 +810,12 @@ function linhaModelo(m) {
       type: 'button',
       onclick: async () => {
         try {
+          trocaDeModelo = m.id;
+          avisar(m.status === 'ready' ? 'trocando de modelo…' : 'baixando o modelo…', 'info',
+            { fixo: true });
           await call.selectModel(m.id);
-          avisar(m.status === 'ready' ? 'trocando de modelo…' : 'baixando o modelo…', 'info');
         } catch (err) {
+          trocaDeModelo = null;
           avisar(mensagemDeErro(err), 'erro');
         }
       },
@@ -907,6 +925,14 @@ function ligarEventos() {
   });
 
   on(Events.EngineStatus, ({ running, modelId, lastError }) => {
+    // Só o motor com o modelo pedido (ou um erro) encerra a troca.
+    if (trocaDeModelo && running && modelId === trocaDeModelo) {
+      trocaDeModelo = null;
+      avisar('modelo trocado', 'ok');
+    } else if (trocaDeModelo && lastError) {
+      trocaDeModelo = null;
+      avisar(lastError, 'erro');
+    }
     const e = $('#engine-status');
     if (!e) return;
     e.dataset.state = running ? 'idle' : 'error';
@@ -937,7 +963,10 @@ function ligarEventos() {
     if (!barra) return;
     if (p.done || p.error) {
       barra.hidden = true;
-      if (p.error) avisar(p.error, 'erro');
+      if (p.error) {
+        trocaDeModelo = null;
+        avisar(p.error, 'erro');
+      }
       if (!$('#tab-models')?.hidden) render.models();
       return;
     }
