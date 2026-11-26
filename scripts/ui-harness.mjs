@@ -73,13 +73,13 @@ window.__estado = {
   ],
   config: {
     version: 1,
-    hotkeys: { dictate: 'ctrl+alt+space', cancel: 'ctrl+alt+x', togglePromptMode: '', releasePollMillis: 15 },
-    audio: { deviceId: '', frameMillis: 20, minSegmentMillis: 300, maxSegmentSeconds: 120 },
+    hotkeys: { dictate: 'ctrl+alt+space', cancel: 'ctrl+alt+x', togglePromptMode: '', releasePollMs: 15 },
+    audio: { deviceId: '', frameMs: 20, minSegmentMs: 300, maxSegmentSeconds: 120 },
     whisper: { binaryPath: '', host: '127.0.0.1', port: 0, threads: 0, gpu: 'auto',
                temperature: 0, beamSize: 0, startupTimeoutMs: 20000, requestTimeoutMs: 120000,
                maxRestarts: 3, initialPromptBudget: 700, extraArgs: [] },
     model: { active: 'ggml-small', language: 'pt', allowDownload: true },
-    output: { method: 'paste', restoreClipboard: true, restoreDelayMillis: 150, typeIntervalMillis: 0 },
+    output: { method: 'paste', restoreClipboard: true, restoreDelayMs: 150, typeIntervalMs: 0 },
     history: { enabled: true, retentionDays: 0 },
     // O stub espelha a Config de verdade: um campo que o formulario conhece e
     // que falta aqui vira "mudanca" no primeiro Salvar, e o teste de patch
