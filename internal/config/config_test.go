@@ -203,7 +203,15 @@ func TestEnginePathPadraoFicaEmEngine(t *testing.T) {
 // ser derivada do diretorio corrente: o mesmo executavel aberto do atalho do
 // menu iniciar, do autostart no login ou de um duplo clique tem cwd
 // diferentes, e o motor nao se move por isso.
-func TestEnginePathNaoDependeDoDiretorioCorrente(t *testing.T) {
+// Sem motor em lugar nenhum, o caminho devolvido nao se move com o diretorio.
+//
+// Essa e a propriedade que vale no erro: quem instalou e esta sem o motor
+// recebe o caminho ONDE ELE DEVERIA ESTAR, nao o diretorio de onde por acaso
+// abriu o app. As regras de prioridade entre os dois diretorios estao em
+// TestEnginePathEm*, que controla os dois lados -- aqui nenhum dos dois tem o
+// binario, porque `go test` compila para um diretorio temporario e roda com o
+// diretorio do pacote como corrente.
+func TestEnginePathSemMotorNaoDependeDoDiretorioCorrente(t *testing.T) {
 	antes, err := config.EnginePath(config.Default())
 	if err != nil {
 		t.Fatalf("EnginePath: %v", err)

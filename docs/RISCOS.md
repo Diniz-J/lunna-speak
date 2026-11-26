@@ -161,6 +161,28 @@ Outro programa já tem `Ctrl+Alt+Space`, e `RegisterHotKey` falha.
 antes de salvar, e o app sobe mesmo sem atalho (ditado pela janela principal
 continua funcionando).
 
+> **Materializado na primeira execução real**, na máquina de desenvolvimento,
+> com o padrão de fábrica:
+>
+> ```
+> level=ERROR msg="atalho nao registrado" acao=dictate combo=ctrl+alt+space
+>   erro="o atalho ctrl+alt+space ja esta em uso por outro programa"
+> level=WARN  msg="nenhum atalho ativo"
+> level=INFO  msg="lunna-speak em execucao (headless); Ctrl+C para sair"
+> ```
+>
+> A mitigação funcionou exatamente como desenhada: erro traduzido (não um
+> código do Win32), degradação para "nenhum atalho ativo" em vez de queda, e o
+> app seguiu de pé.
+>
+> O que o episódio mostra é **sobre o padrão, não sobre o código**: se
+> `Ctrl+Alt+Space` está ocupado na primeira máquina em que o app rodou, a
+> probabilidade deste risco é bem maior que "outro programa pode ter". Trocar
+> o padrão de fábrica é uma decisão em aberto — qualquer combinação pode
+> colidir, e a resposta boa talvez não seja outro padrão, mas a UI já
+> *oferecer* uma alternativa livre quando o registro falha, em vez de só
+> relatar. Fica registrado aqui porque é dado de campo, e não hipótese.
+
 ### R-09 — Qualidade em pt-BR técnico abaixo do útil
 
 O whisper erra `kubectl`, `gRPC`, `systemd`. **Mitigação:** dicionário em duas

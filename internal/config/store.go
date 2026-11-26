@@ -288,7 +288,56 @@ func EnginePath(cfg Config) (string, error) {
 		return "", domain.Wrap("config.EnginePath",
 			"nao foi possivel localizar o proprio executavel para derivar o caminho do motor", err)
 	}
-	return filepath.Join(filepath.Dir(exe), "engine", EngineBinaryName()), nil
+	// os.Getwd falhando nao e motivo para falhar aqui: so desliga o segundo
+	// lugar de busca, e o primeiro e o que vale em producao.
+	atual, _ := os.Getwd()
+	return enginePathEm(filepath.Dir(exe), atual, EngineBinaryName(), existeArquivo), nil
+}
+
+// enginePathEm e a parte decidivel de EnginePath: dois diretorios candidatos e
+// um jeito de perguntar se o arquivo esta la. Separada do sistema operacional
+// porque as tres regras abaixo so sao testaveis de verdade controlando os dois
+// diretorios, e os.Executable nao se finge.
+//
+// A ORDEM NAO E ARBITRARIA:
+//
+//  1. o diretorio do executavel ganha sempre. E onde o instalador coloca o
+//     motor, e e a unica resposta que nao depende de como o app foi aberto;
+//  2. o diretorio corrente e consultado SO se o primeiro nao tem o motor.
+//     Existe para o desenvolvimento: `go run` compila para um diretorio
+//     temporario, e sem isto `go run ./cmd/lunnactl doctor` -- o comando que a
+//     propria documentacao manda rodar -- procurava o motor dentro do
+//     go-build e falhava;
+//  3. nao achando em nenhum, devolve o caminho do PRIMEIRO. O erro de quem
+//     tentar executa-lo nomeia o lugar onde o motor deveria estar, e nao o
+//     diretorio de onde alguem por acaso chamou o app.
+//
+// O risco que a regra 2 carrega, e por que ele e aceitavel: numa instalacao
+// com o motor no lugar, ela nunca e alcancada. Ela so entra quando a
+// instalacao esta sem motor -- e ai usar um `engine\` do diretorio corrente e
+// melhor que nao ditar, desde que fique visivel. Fica: o caminho devolvido e
+// absoluto, e e ele que o `doctor` imprime e o log do boot registra. Quem vir
+// um caminho de repositorio num app instalado sabe na hora o que aconteceu.
+func enginePathEm(dirExe, dirAtual, binario string, existe func(string) bool) string {
+	instalado := filepath.Join(dirExe, "engine", binario)
+	if existe(instalado) {
+		return instalado
+	}
+	// A guarda e so do vazio. "dirAtual == dirExe" nao precisa de guarda: o
+	// caminho calculado seria o mesmo que existe() acabou de recusar, e um
+	// os.Stat repetido nao justifica um ramo que nenhum teste consegue
+	// alcancar.
+	if dirAtual != "" {
+		if aqui := filepath.Join(dirAtual, "engine", binario); existe(aqui) {
+			return aqui
+		}
+	}
+	return instalado
+}
+
+func existeArquivo(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 // EngineBinaryName e o nome do executavel do whisper-server na plataforma

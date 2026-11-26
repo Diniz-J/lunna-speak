@@ -24,12 +24,19 @@ Step 'gofmt' {
 }
 Step 'go vet'              { go vet ./... }
 Step 'staticcheck' {
-  if (-not (Get-Command staticcheck -ErrorAction SilentlyContinue)) {
-    Write-Host 'staticcheck ausente; instalando a versao usada pelo CI' -ForegroundColor Yellow
-    go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-    if ($LASTEXITCODE -ne 0) { return }
-  }
-  staticcheck ./...
+  # NAO usa o staticcheck do PATH, de proposito.
+  #
+  # A versao anterior deste passo so instalava a versao do CI quando nao havia
+  # staticcheck nenhum no PATH. Quem tinha um instalado antes rodava o antigo
+  # -- e um staticcheck compilado com um Go mais velho que o go.mod nao analisa
+  # o modulo, reclama "package requires newer Go version" em TODO pacote e
+  # reprova o check inteiro. "Presente" nao e a pergunta certa; a versao e.
+  #
+  # `go run pkg@versao` fixa a versao e compila com a toolchain local, que e o
+  # que resolve. A primeira execucao demora; depois fica em cache.
+  #
+  # A versao tem de ser a mesma de .github/workflows/ci.yml.
+  go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
 }
 Step 'go build (windows)'  { go build ./... }
 Step 'go build (linux)'    { $env:GOOS='linux'; $env:CGO_ENABLED='0'; go build ./...; Remove-Item Env:GOOS; Remove-Item Env:CGO_ENABLED }

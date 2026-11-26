@@ -95,22 +95,70 @@ go build -tags wails ./cmd/lunna-speak  # app com janela (exige WebView2)
 ```
 
 ```bash
-go build -tags malgo ./...              # inclui a captura real (exige MinGW)
+go build -tags malgo ./...              # inclui a captura real (exige compilador C)
 ```
+
+### Sempre o pacote, nunca o arquivo
+
+```bash
+go run ./cmd/lunna-speak      # certo
+```
+
+```bash
+go run ./cmd/lunna-speak/main.go   # ERRADO: undefined: runApp
+```
+
+O `main.go` chama `runApp`, que vem de `headless.go` **ou** de `main_wails.go`,
+cada um atrás de uma build tag. Nomear um arquivo tira os outros do build, e o
+erro que sai (`undefined: runApp`, ou `function main is undeclared`) não diz
+isso. O mesmo vale para `go run ./...`, que recusa por haver vários `main`.
+
+### O motor (`whisper-server`)
+
+```powershell
+.\scripts\fetch-whisper-server.ps1
+```
+
+Baixa a versão fixada, confere o SHA-256 e deixa o binário em `engine\`. O app
+procura ali — ao lado do executável e, se não achar, no diretório corrente
+([ADR-011](docs/DECISOES.md#adr-011--o-motor-fixo-na-v192-achatado-em-engine-ao-lado-do-executável)).
+Em outro lugar, aponte `LUNNA_WHISPER_BINARY_PATH`.
+
+### A captura real de áudio
+
+`-tags malgo` precisa de um **compilador C** no PATH (MinGW-w64 serve). Sem
+ele, o Go desliga o cgo em silêncio e o `malgo` compila vazio — o erro que
+aparece é uma lista de símbolos inexistentes, que não menciona cgo:
+
+```
+undefined: malgo.AllocatedContext
+undefined: malgo.InitContext
+```
+
+Confira com `go env CGO_ENABLED`: `0` é a causa. Sem as tags, o build e os
+testes passam usando o stub de plataforma, que é o que o CI faz em Linux.
 
 ## Diagnóstico
 
+Rodando do repositório (sem instalar):
+
 ```powershell
-lunnactl doctor
+go run .\cmd\lunnactl doctor
 ```
 
 ```powershell
-lunnactl config
+go run .\cmd\lunnactl config
 ```
 
 ```powershell
-lunnactl model list
+go run .\cmd\lunnactl model list
 ```
+
+Instalado, ou depois de `go install ./cmd/lunnactl`, o comando é só
+`lunnactl doctor`.
+
+O `doctor` **sobe o `whisper-server` de verdade**, espera o `/health` e
+derruba: é a única resposta honesta para "funciona nesta máquina?".
 
 ## O que já funciona
 
