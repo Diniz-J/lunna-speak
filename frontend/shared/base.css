@@ -183,9 +183,56 @@ body {
   border-radius: var(--r-sm);
 }
 
-/* Barra de rolagem discreta: a padrao do Windows e larga e clara demais para
-   uma janela escura desse tamanho. */
-* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* ------------------------------------------------------------------------
+   Barra de rolagem.
+
+   A padrao do Windows e larga e clara demais para uma janela escura desse
+   tamanho. A versao anterior pedia `scrollbar-width: thin` com
+   `scrollbar-color`, e essas duas linhas eram o PROBLEMA, nao a solucao:
+
+   1. no Windows o Chromium desenha botoes de seta nas pontas da barra fina;
+   2. quando `scrollbar-width` ou `scrollbar-color` estao definidos, o
+      Chromium IGNORA os pseudo-elementos ::-webkit-scrollbar -- os dois
+      mecanismos sao mutuamente exclusivos.
+
+   Ou seja: enquanto aquelas duas propriedades existissem, nao havia como
+   tirar as setas. Por isso elas sairam. NAO AS TRAGA DE VOLTA sem apagar o
+   bloco abaixo, senao ele para de valer em silencio -- um teste em
+   scripts/test-ui.mjs afirma exatamente isso.
+
+   O app e so WebView2 (ADR-001), entao nao ha ramo para Firefox: la os
+   pseudo-elementos nao existem e a barra volta a ser a do sistema, que e o
+   comportamento certo para um navegador que nao e o nosso alvo.
+
+   O QUE SE PERDE: a barra do Chromium customizada NAO e sobreposta, logo nao
+   se auto-oculta como a Fluent do Windows 11 e reserva os 10px no layout.
+   A troca e deliberada -- barra fina sempre visivel e previsivel, sem setas,
+   contra uma que aparece e some com setas que ninguem usa. Ver ADR-010.
+   ------------------------------------------------------------------------ */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+
+/* As setas. O alvo de tudo isto. */
+::-webkit-scrollbar-button { display: none; }
+
+::-webkit-scrollbar-track { background: transparent; }
+
+/* A borda transparente com background-clip e o que da respiro lateral: sem
+   ela o poleiro encosta nas duas paredes e a barra parece mais grossa do que
+   os 10px que ela ocupa. */
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: var(--r-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--fg-subtle);
+  background-clip: padding-box;
+}
+
+/* O quadradinho onde duas barras se encontram. Sem isto ele fica branco. */
+::-webkit-scrollbar-corner { background: transparent; }
 
 h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 

@@ -167,7 +167,13 @@ func (o *Overlay) atenderPedidos(j *janela, c *edge.Chromium) bool {
 		case p := <-o.pedidos:
 			switch p.tipo {
 			case pedidoMostrar:
-				j.mostrar(o.opts.Position)
+				// O WebView2 nao acompanha o rect do cliente sozinho: se a
+				// janela mudou de tamanho (outro monitor, outra escala), o
+				// controle fica com as medidas antigas e o cartao aparece
+				// cortado ou com faixa vazia.
+				if j.mostrar(o.opts.Position) && c != nil {
+					c.Resize()
+				}
 			case pedidoOcultar:
 				j.ocultar()
 			case pedidoAparencia:

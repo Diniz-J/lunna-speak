@@ -108,7 +108,7 @@ func TestMostrarEOcultarAlternamOEstado(t *testing.T) {
 // A área útil tem de ser plausível: zero significa que nem o monitor sob o
 // cursor nem o primário responderam, e aí o pop-up iria para o canto.
 func TestAreaUtilEhPlausivel(t *testing.T) {
-	a := areaUtil()
+	a, _ := areaUtil()
 	if a.Width() <= 0 || a.Height() <= 0 {
 		t.Fatalf("area util vazia: %+v", a)
 	}

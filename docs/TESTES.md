@@ -688,6 +688,71 @@ testes verificam, e a revisão visual deixaria de valer como revisão.
 de CSS sem apontar defeito real; o que vale verificar aqui é comportamento. A
 aparência continua sendo item de conferência manual.
 
+### Cores da barra de título, conferidas contra o `base.css`
+
+`internal/adapters/wintheme` guarda as cores da barra de título nativa como
+literais em Go, e `frontend/shared/base.css` é quem declara ser a única fonte
+da paleta. O teste `TestCoresBatemComOsTokensDoBaseCSS` lê o CSS **do embed** e
+compara cada campo com o token correspondente, nos dois temas.
+
+Sem ele a divergência seria invisível: a barra de título é nativa, não aparece
+em teste de interface nem em captura de tela, e continuaria na cor antiga
+depois de qualquer mudança de paleta.
+
+O pacote **não tem build tag** justamente para este teste rodar no job de
+Linux: `wails/v2/pkg/options/windows` é só declaração de tipos, sem cgo. Atrás
+da tag `wails`, o CI só faria build cruzado e nenhum teste.
+
+Os outros quatro:
+
+| teste | o que reprova |
+|---|---|
+| `TestNenhumCampoFicaZerado` | um dos 12 campos em branco — zero é **preto** no DWM, não "padrão" |
+| `TestOrdemDosBytesDoDWM` | `0x00BBGGRR` trocado por RGB: os dois valores são plausíveis numa revisão |
+| `TestModo` | `"system"` (ou lixo, ou `"Dark"`) deixar de cair em `SystemDefault` |
+| `TestCoresDevolveValorNovo` | devolver um ponteiro compartilhado, que viraria estado mutável entre janelas |
+
+As cinco mutações foram verificadas, incluindo a que importa: trocar
+`escuro.fundo` pelo valor de `--surface` reprova, porque o teste compara contra
+`--bg` nomeadamente.
+
+### O pop-up em telas com escala
+
+`TestEscalarPorDpi` cobre a conta que o Windows fazia sozinho enquanto o
+processo era DPI-unaware (ver [ADR-015](DECISOES.md#adr-015--ícone-manifest-e-metadados-num-syso-commitado)):
+100%, 125%, 150%, 175%, DPI inválido e — o caso que separa arredondar de
+truncar — 132 px a 100 dpi, que dá 137,5.
+
+O que **não** é coberto aqui: `GetDpiForMonitor` em si, e o `Resize()` do
+WebView2 depois da mudança de tamanho. Os dois só existem em Windows, e a
+verificação é manual (seção 2).
+
+### Barra de rolagem: o contrato das regras, e não a geometria
+
+Dois testes em `scripts/test-ui.mjs`:
+
+| teste | o que reprova |
+|---|---|
+| `nenhuma folha define scrollbar-width ou scrollbar-color` | qualquer regra, em qualquer folha das duas janelas, que reintroduza uma dessas propriedades |
+| `as setas da barra de rolagem estão desligadas` | a regra `::-webkit-scrollbar-button` ter sido apagada ou deixado de ser `display: none` |
+
+**Por que não há teste de geometria.** Foi medido, não suposto: num Chromium
+headless as barras são sobrepostas e reservam **0 px** de layout nas três
+configurações — `scrollbar-width: thin`, os `::-webkit-scrollbar` e nenhuma das
+duas. Certo e errado dão o mesmo número, que é a forma de falha que este
+documento já cataloga. Então o que se afirma é o contrato das regras; a
+aparência fica para conferência na máquina Windows.
+
+**O que o primeiro teste protege** é um desligamento silencioso: `scrollbar-width`
+ou `scrollbar-color` em qualquer regra faz o Chromium ignorar **todos** os
+pseudo-elementos `::-webkit-scrollbar`. Quem reintroduzir uma daquelas
+propriedades apaga o bloco inteiro sem nenhum erro, e as setas voltam
+([ADR-010](DECISOES.md#adr-010--identidade-visual-própria-em-tokens-css-sem-framework-nem-fonte-embutida)).
+
+As três mutações foram verificadas: devolver `scrollbar-width: thin`, trocar
+`display: none` por `display: block` e apagar a regra das setas. Cada uma
+reprova exatamente um dos dois testes.
+
 ### Testes da captura de áudio, com o backend nulo do miniaudio
 
 O adaptador de captura é o único código com cgo do projeto, atrás da tag

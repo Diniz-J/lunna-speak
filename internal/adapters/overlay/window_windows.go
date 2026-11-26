@@ -39,7 +39,19 @@ var (
 
 	kernel32            = windows.NewLazySystemDLL("kernel32.dll")
 	procGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
+
+	// shcore.dll existe desde o Windows 8.1. A chamada tem recuo para 96,
+	// entao nem a DLL ausente nem o HRESULT de erro derrubam o pop-up.
+	shcore               = windows.NewLazySystemDLL("shcore.dll")
+	procGetDpiForMonitor = shcore.NewProc("GetDpiForMonitor")
 )
+
+// dpiPadrao e o DPI de referencia do Windows: 100% de escala.
+const dpiPadrao = 96
+
+// mdtEffectiveDPI e o MONITOR_DPI_TYPE que leva a escala escolhida pelo
+// usuario, e nao o DPI fisico do painel.
+const mdtEffectiveDPI = 0
 
 const (
 	wsPopup   uint32 = 0x80000000
@@ -196,7 +208,11 @@ type janela struct {
 	hwnd      uintptr
 	classe    *uint16
 	hInstance windows.Handle
-	tamanho   Size
+	// tamanho e LOGICO (96 dpi). O fisico sai de escalarPorDpi na exibicao.
+	tamanho Size
+	// ultimoFisico e o tamanho em pixels com que a janela foi posicionada da
+	// ultima vez, para saber quando o WebView2 precisa ser reposicionado.
+	ultimoFisico Size
 
 	mu      sync.Mutex
 	visivel bool
@@ -260,17 +276,30 @@ func criarJanela(nomeClasse string, tamanho Size, opacidade float64) (*janela, e
 //
 // SW_SHOWNOACTIVATE e SWP_NOACTIVATE sao os dois lugares onde a ativacao
 // poderia entrar por descuido; ambos tem de recusa-la.
-func (j *janela) mostrar(posicao string) {
+// Devolve true quando o tamanho em pixels fisicos mudou desde a ultima vez:
+// o chamador precisa reposicionar o controle do WebView2, que nao acompanha o
+// rect do cliente sozinho.
+func (j *janela) mostrar(posicao string) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
-	p := Place(posicao, areaUtil(), j.tamanho, cursor())
+	// O TAMANHO E RECALCULADO A CADA EXIBICAO, e nao fixado na criacao.
+	// `j.tamanho` e logico (96 dpi); o fisico depende do monitor onde o
+	// pop-up vai cair, que muda quando o cursor anda para uma tela de outra
+	// escala. Fixar na criacao daria o tamanho do monitor onde o APP subiu.
+	area, dpi := areaUtil()
+	tam := escalarPorDpi(j.tamanho, dpi)
+	mudou := tam != j.ultimoFisico
+	j.ultimoFisico = tam
+
+	p := Place(posicao, area, tam, cursor())
 	procSetWindowPos.Call(j.hwnd, hwndTopmost,
 		uintptr(int32(p.X)), uintptr(int32(p.Y)),
-		uintptr(j.tamanho.W), uintptr(j.tamanho.H),
+		uintptr(tam.W), uintptr(tam.H),
 		swpNoActivate|swpShowWindow)
 	procShowWindow.Call(j.hwnd, swShowNoActive)
 	j.visivel = true
+	return mudou
 }
 
 func (j *janela) ocultar() {
@@ -328,12 +357,17 @@ func bombear() bool {
 	}
 }
 
-// areaUtil devolve a area de trabalho do monitor sob o cursor.
+// areaUtil devolve a area de trabalho do monitor sob o cursor E o DPI dele.
 //
 // Do monitor sob o CURSOR, e nao do primario: quem dita num monitor secundario
 // espera o pop-up ali, nao do outro lado da mesa. SPI_GETWORKAREA so conhece o
 // primario, por isso o caminho e MonitorFromPoint.
-func areaUtil() Rect {
+//
+// O DPI vem junto porque sai do MESMO HMONITOR: pedi-lo depois, numa segunda
+// chamada, abriria a chance de responder sobre outro monitor se o cursor
+// andasse no meio -- e e exatamente em monitor com escala diferente que isso
+// importa (R-17).
+func areaUtil() (Rect, int) {
 	c := cursor()
 	hmon, _, _ := procMonitorFromPoint.Call(
 		uintptr(uint32(int32(c.X))), uintptr(uint32(int32(c.Y))), monitorDefaultToNearest)
@@ -344,7 +378,7 @@ func areaUtil() Rect {
 			return Rect{
 				Left: int(mi.rcWork.Left), Top: int(mi.rcWork.Top),
 				Right: int(mi.rcWork.Right), Bottom: int(mi.rcWork.Bottom),
-			}
+			}, dpiDoMonitor(hmon)
 		}
 	}
 
@@ -352,9 +386,27 @@ func areaUtil() Rect {
 	// nenhum pop-up.
 	var r rect
 	if ok, _, _ := procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&r)), 0); ok != 0 {
-		return Rect{Left: int(r.Left), Top: int(r.Top), Right: int(r.Right), Bottom: int(r.Bottom)}
+		return Rect{Left: int(r.Left), Top: int(r.Top), Right: int(r.Right), Bottom: int(r.Bottom)}, dpiPadrao
 	}
-	return Rect{}
+	return Rect{}, dpiPadrao
+}
+
+// dpiDoMonitor devolve o DPI efetivo de um monitor, ou 96 se nao der para
+// saber.
+//
+// Qualquer falha cai em 96, que e o comportamento de antes do manifest: o
+// pop-up sai no tamanho logico. Um pop-up do tamanho errado e um defeito
+// visual; derrubar o pop-up por causa de um HRESULT seria desproporcional.
+func dpiDoMonitor(hmon uintptr) int {
+	var x, y uint32
+	hr, _, _ := procGetDpiForMonitor.Call(hmon, mdtEffectiveDPI,
+		uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)))
+	if hr != 0 || x == 0 {
+		return dpiPadrao
+	}
+	// So o eixo X: o Windows nao expoe escala nao uniforme desde o Vista, e
+	// escalar largura e altura por fatores diferentes deformaria o cartao.
+	return int(x)
 }
 
 func cursor() Point {

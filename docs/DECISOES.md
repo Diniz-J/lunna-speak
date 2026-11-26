@@ -14,7 +14,13 @@ um gatilho de revisão — a condição que faria valer a pena reabrir a discuss
 | [007](#adr-007--configuração-em-json-com-overrides-de-ambiente) | Config em JSON + `LUNNA_*` | aceita |
 | [008](#adr-008--push-to-talk-por-polling-e-não-por-hook-de-teclado) | Release do push-to-talk por polling | aceita |
 | [009](#adr-009--build-tags-em-vez-de-mocks-para-o-código-de-plataforma) | Build tags para código de plataforma | aceita |
+| [010](#adr-010--identidade-visual-própria-em-tokens-css-sem-framework-nem-fonte-embutida) | Identidade visual própria, em tokens CSS | aceita |
+| [011](#adr-011--o-motor-fixo-na-v192-achatado-em-engine-ao-lado-do-executável) | Motor fixo na v1.9.2, achatado em `engine\` | aceita |
+| [012](#adr-012--anotação-de-evento-sonoro-sai-pela-estrutura-e-o---suppress-nst-fica-de-fora) | Anotação de evento sonoro sai pela estrutura | aceita |
 | [013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend) | App com janela por `go build`; raiz dos assets em `frontend` | aceita |
+| [014](#adr-014--o-encoder-vai-do-tamanho-do-áudio-e-threads-é-do-processo) | Encoder do tamanho do áudio; `threads` é do processo | aceita |
+| [015](#adr-015--ícone-manifest-e-metadados-num-syso-commitado) | Ícone, manifest e metadados num `.syso` commitado | aceita |
+| [016](#adr-016--a-barra-de-título-segue-uitheme-com-a-paleta-conferida-contra-o-css) | Barra de título segue `ui.theme` | aceita |
 
 ---
 
@@ -558,6 +564,38 @@ num repositório — ainda mais num que se propõe a documentar decisões. A
 geometria fica registrada aqui, e o protótipo fica no histórico do Git, que é
 onde protótipo descartado mora.
 
+### Correção — a barra de rolagem fina pedia o contrário do que estava escrito
+
+A regra era uma linha, e parecia resolvida:
+
+```css
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+```
+
+Ela faz a barra ficar fina, e no Windows o Chromium desenha **botões de seta**
+nas pontas dessa barra fina. A correção óbvia seria acrescentar
+`::-webkit-scrollbar-button { display: none }` — e não funciona: quando
+`scrollbar-width` ou `scrollbar-color` estão definidos, o Chromium **ignora
+todos os pseudo-elementos `::-webkit-scrollbar`**. Os dois mecanismos são
+mutuamente exclusivos.
+
+Ou seja, a linha que existia para deixar a barra discreta era exatamente o que
+impedia tirar as setas dela. Ela saiu, e o controle passou todo para os
+pseudo-elementos. Não há ramo para Firefox porque não há Firefox: o app é só
+WebView2 ([ADR-001](#adr-001--wails-para-a-ui-e-janela-win32-própria-para-o-pop-up)).
+
+**O que se perde, e é deliberado.** A barra customizada do Chromium não é
+sobreposta: ela não se auto-oculta como a Fluent do Windows 11 e reserva os
+10 px no layout. A troca é uma barra fina sempre visível e previsível, sem
+setas, em lugar de uma que aparece e desaparece com setas que ninguém usa.
+
+**O teste afirma o CSS, não o pixel**, e isso também é medido, não suposto: num
+Chromium headless as barras são sobrepostas e reservam 0 px de layout — com
+`thin`, com os pseudo-elementos e sem nada. Certo e errado dão o mesmo número,
+então um teste de geometria não reprovaria nada. O que quebra em silêncio é
+alguém reintroduzir `scrollbar-width`, desligando o bloco inteiro sem erro
+nenhum, e é isso que os dois testes em `scripts/test-ui.mjs` pegam.
+
 ---
 
 ## ADR-011 — O motor fixo na v1.9.2, achatado em `engine\`, ao lado do executável
@@ -969,3 +1007,214 @@ ditado só é transcrito depois que a tecla é solta. Cortar nas pausas e
 transcrever durante a fala é a camada seguinte, e é a que o Arara usa para pôr
 a fala na tela ~2 s depois de dita (contra ~8,5 s sem isso). Fica para outra
 decisão.
+
+---
+
+## ADR-015 — Ícone, manifest e metadados num `.syso` commitado
+
+**Contexto.** O executável não tinha **nada** de recurso do Windows: sem ícone
+(a janela e a barra de tarefas mostravam o genérico), sem metadados de versão
+(a aba Detalhes das Propriedades vinha vazia) e — o que importa de verdade —
+**sem manifest**.
+
+A falta do manifest é consequência direta do [ADR-013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend).
+Trocar o `wails build` por `go build` manteve o que aquela decisão prometia: o
+app compila sem o CLI do Wails. O que passou despercebido é que o `wails build`
+também **injetava um manifest**, e o Wails depende dele: não há chamada a
+`SetProcessDpiAwareness` em lugar nenhum do framework — a consciência de DPI
+vem do manifest ou não vem. Sem ele o processo é DPI-unaware, e o Windows
+estica o bitmap da janela em qualquer tela acima de 100% de escala.
+
+É o mesmo padrão que este documento já registra em outros cinco lugares:
+**contrato cumprido nas pontas, morto no meio**. O build funcionava; o que o
+build deixava de fazer, ninguém tinha escrito.
+
+**Decisão.** Um `.syso` com os três recursos, gerado pelo
+[goversioninfo](https://github.com/josephspurrier/goversioninfo) v1.7.0 e
+**commitado** em `cmd/lunna-speak/resource_windows_amd64.syso`.
+
+### O ícone sai da marca, não de uma cópia dela
+
+`scripts/make-icon.mjs` abre o Chromium que os testes de interface já exigem,
+**importa `marca()` de `frontend/shared/icons.js`** e fotografa o resultado em
+nove tamanhos. A cor vem do token `--accent` de `shared/base.css`.
+
+Um `.ico` desenhado à parte seria uma segunda cópia da geometria, e as duas
+sairiam de sincronia no primeiro ajuste — com o agravante de que ninguém
+percebe: o ícone do executável é a última coisa que alguém olha. Assim ele não
+*pode* divergir da marca, porque ele **é** a marca.
+
+### O id do recurso: 32512, e isso não é detalhe
+
+O `winc` do Wails faz duas coisas com ícone, e só uma funciona aqui:
+
+| chamada | id | resultado |
+|---|---|---|
+| `NewIconFromResource(hInst, AppIconID)` em `window.go` | **3** | falha — não há `RT_GROUP_ICON` com esse nome |
+| `LoadIconWithResourceID(hInst, IDI_APPLICATION)` em `RegisterClass` | **32512** | é o ícone da classe da janela: barra de título, Alt+Tab, barra de tarefas |
+
+O comentário do `winc` diz que "a ferramenta de recursos atribui ao app.ico o
+id 3", o que vale para o `rsrc` invocado do jeito que ele descreve — **não**
+para o goversioninfo, cuja sequência dá id 1 ao manifest, 2 ao primeiro grupo
+de ícones e 3 em diante aos ícones individuais. O grupo nunca cai no 3.
+
+Por isso o `versioninfo.json` usa **`ApplicationIconPath`** e não `IconPath`:
+só o grupo 32512 é escrito, que é o único que alguém lê. De quebra, o recurso
+caiu de 41 KB para 22 KB, porque `IconPath` + `ApplicationIconPath` gravariam
+as nove imagens **duas vezes**.
+
+Isto foi conferido lendo a árvore de recursos do `.exe` compilado, não pelo
+que a documentação promete.
+
+### Por que o `.syso` é commitado
+
+É um binário no repositório, e isso tem custo. A alternativa — gerar no
+`build.ps1` — deixaria `go build ./cmd/lunna-speak` produzindo um executável
+sem ícone e **sem consciência de DPI**, quebrando na prática o que o ADR-013
+promete: que o app com janela sai de um `go build` puro.
+
+A versão nos metadados é o preço: o arquivo commitado diz `0.0.0.0`. O
+`build.ps1` regenera com a versão real **somente quando `-Version` vem
+explícito**, que é o caminho do release. Sem essa condição toda compilação do
+dia a dia deixaria o arquivo modificado na árvore de trabalho.
+
+Falhar ao regenerar **não** derruba o build: sem rede o `go run` não baixa a
+ferramenta, e um executável com metadados `0.0.0.0` é melhor que nenhum
+executável. Sai um aviso dizendo o que ficou para trás.
+
+### O que o manifest tem, e o que ficou de fora
+
+| | |
+|---|---|
+| `dpiAwareness permonitorv2,permonitor` + `dpiAware true/pm` | o motivo de tudo isto |
+| Common-Controls 6.0 | o Wails chama `InitCommonControlsEx`; sem a dependência vêm os controles da versão 5 |
+| `requestedExecutionLevel asInvoker` | sem elevação |
+
+Dois ficaram **deliberadamente de fora**:
+
+- **`<compatibility>` com os GUIDs de `supportedOS`.** Não compraria nada: o
+  Wails descobre a versão do Windows **lendo o registro**
+  (`internal/system/operatingsystem/version_windows.go`), não `GetVersionEx`.
+  Seria mais uma lista de GUIDs para envelhecer.
+- **`activeCodePage=UTF-8`.** Mudaria a página de código ANSI do processo
+  inteiro, inclusive para o cgo do miniaudio, e não há como verificar esse
+  efeito fora do Windows. Mudança de comportamento não entra às cegas.
+
+- **`uiAccess="true"`** seria a saída para o R-02 (a colagem não alcança
+  janelas elevadas) e exige binário assinado em diretório seguro. Sem
+  certificado, o Windows recusa iniciar o processo.
+
+### A consequência que o manifest trouxe: o pop-up encolhia
+
+Tornar o processo DPI-aware não é só ganhar nitidez — é **assumir** a conta que
+o Windows fazia sozinho.
+
+| | antes (DPI-unaware) | depois (per-monitor v2) |
+|---|---|---|
+| janela principal | 980×640 lógicos, esticados pelo SO · borrada | o Wails chama `SetSize` → `scaleWithWindowDPI` · nítida |
+| pop-up | 440×132 lógicos, esticados pelo SO · borrado, **tamanho certo** | 440×132 **físicos** · nítido, **um terço menor a 150%** |
+
+A janela principal estava coberta: o `winc` já escalava, e com o processo
+DPI-unaware `GetWindowDPI` devolvia 96, então aquela conta era um no-op que
+passou a valer sozinha. O pop-up é janela Win32 nossa (ADR-001) e não tinha
+conta nenhuma.
+
+Por isso `escalarPorDpi` entrou junto, e o tamanho é recalculado **a cada
+exibição**, não fixado na criação: o `j.tamanho` passou a ser lógico, e o
+físico sai do DPI do monitor sob o cursor — que é outro quando a pessoa muda
+de tela (R-17). O `GetDpiForMonitor` sai do **mesmo `HMONITOR`** que a área
+útil, e não de uma segunda chamada, porque o cursor pode andar no meio.
+
+O WebView2 não precisa de ajuda por dentro: ele detecta a escala do monitor e
+aplica em `RasterizationScale`, então o documento continua medindo 440×132 em
+pixels de CSS. O que ele **não** faz é reposicionar o controle quando a janela
+hospedeira muda de tamanho — daí `mostrar` devolver se o tamanho mudou, para
+quem chama pedir `Resize()`.
+
+### O que isto não cobre
+
+- **ARM64.** O sufixo `_windows_amd64` é o que mantém o `.syso` fora do build
+  de Linux; um Windows ARM64 compilaria sem recurso nenhum. Não é alvo hoje.
+- **`lunnactl.exe`** continua sem ícone: é um programa de console, e DPI e
+  ícone de janela não se aplicam.
+- **O `SetupIconFile` do Inno Setup não foi verificado.** O `.ico` guarda as
+  imagens em PNG (é o que todo gerador faz, e sem isso uma entrada de 256px
+  sozinha passaria de 250 KB), e não consegui confirmar na documentação nem no
+  código do Inno que o compilador aceita entradas PNG-comprimidas. A
+  documentação dele *recomenda* incluir 256×256, o que só é praticável com
+  PNG — mas isso é inferência, não verificação. Se o ISCC recusar, o passo
+  "Empacotar instalador" falha de forma barulhenta, no release, e a saída é
+  apagar a linha `SetupIconFile`.
+
+
+---
+
+## ADR-016 — A barra de título segue `ui.theme`, com a paleta conferida contra o CSS
+
+**Contexto.** A janela do Wails estava com `Theme` em `SystemDefault`, que é o
+valor zero. Então a barra de título nativa seguia o Windows enquanto o
+**conteúdo** seguia `ui.theme`: com o sistema no claro e `ui.theme = "dark"`, a
+janela abria com barra clara e corpo escuro.
+
+**Decisão.** `internal/adapters/wintheme` traduz `ui.theme` para o `Theme` e o
+`CustomTheme` do Wails, que aplica as cores por `DwmSetWindowAttribute`
+(`DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR`, `DWMWA_BORDER_COLOR`). Não há Win32
+escrito à mão aqui — o framework já faz a chamada.
+
+| | barra | texto | borda |
+|---|---|---|---|
+| ativa | `--bg` | `--fg` | `--border-strong` |
+| inativa | `--bg` | `--fg-subtle` | `--border` |
+
+**A cor da barra não muda com o foco**; quem muda é o texto, como o próprio
+Windows faz. Uma barra que troca de cor ao perder o foco chama mais atenção que
+a janela que acabou de ganhá-lo. A borda é o sinal de foco que sobra.
+
+### Os doze campos, e por que nenhum pode ficar em branco
+
+O `ThemeSettings` tem doze campos: claro/escuro × ativo/inativo × barra/texto/
+borda. O Wails escolhe o par a cada mudança de foco — inclusive quando `Modo`
+devolve `SystemDefault`, caso em que só o registro do Windows decide.
+
+Deixar um campo em branco **não** significa "padrão": zero é **preto**. O valor
+do DWM para "deixe como estava" é `0xFFFFFFFF`. Seis campos `Inactive` zerados
+dariam uma barra preta toda vez que a janela perdesse o foco — e só aí, que é
+justamente quando ninguém está olhando para ela. Um teste reprova se algum
+campo for zero.
+
+### O pacote não tem build tag, e isso é de propósito
+
+`wails/v2/pkg/options/windows` é só declaração de tipos: sem restrição de
+plataforma e sem cgo (conferido compilando em Linux). Atrás da tag `wails` o
+código ficaria onde o CI só faz build cruzado e **não roda teste**. Fora dela,
+os testes rodam no job de sempre.
+
+### A duplicação da paleta é segurada por teste
+
+As cores são literais em Go, e `base.css` diz que ele é a única fonte da
+paleta — logo isto é uma segunda fonte. É o tipo de divergência que ninguém
+percebe, porque a barra de título é nativa: não aparece em teste de interface
+nem em captura de tela.
+
+O que torna a duplicação segura é o teste, que **lê `base.css` do embed** (o
+arquivo que vai no binário) e confere cada campo contra o token
+correspondente. Mudar a paleta no CSS sem mudar no Go reprova. O teste também
+exige que cada seletor apareça **uma** vez: se um dia houver dois blocos
+`:root`, ele para em vez de dar um veredito sobre o bloco errado.
+
+### Onde isto não vai funcionar: Windows 10
+
+O Wails libera as cores customizadas a partir do build **17763** (Windows 10
+1809), e isso está errado: `DWMWA_CAPTION_COLOR` só existe no **Windows 11**
+(build 22000). Em Windows 10 o `DwmSetWindowAttribute` falha, e o Wails
+**descarta o erro** (`if ret != 0 { _ = err }`): a barra continua a do sistema,
+sem nenhum aviso.
+
+Não há contorno barato. Pintar a barra em Windows 10 exigiria janela sem
+moldura com barra desenhada em HTML, e junto vêm arrastar, maximizar, menu de
+sistema, snap layouts e o botão de fechar — tudo reimplementado. Fica
+registrado em `docs/RISCOS.md`, R-18, e não é motivo para desfazer a mudança:
+em Windows 11 ela funciona, e em Windows 10 nada piora.
+
+**Gatilho de revisão:** o Wails corrigir o limite de versão, ou o app passar a
+ter barra de título própria por outro motivo.

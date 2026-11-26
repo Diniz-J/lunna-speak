@@ -40,6 +40,13 @@ WizardStyle=modern
 ; docs/RELEASE.md explica o plano (reputacao + instrucao no README + hash
 ; publicado na release). NAO ha truque que remova o aviso sem certificado.
 LicenseFile=..\..\LICENSE
+; O icone do PROPRIO instalador. Sem esta linha ele sai com o icone padrao do
+; Inno Setup -- um .exe estranho pedindo para instalar algo, que e exatamente
+; a primeira impressao que nao se quer sem assinatura de codigo (R-04).
+; O arquivo e gerado da marca do app por scripts\make-icon.mjs (ADR-015).
+SetupIconFile=..\..\assets\windows\lunna-speak.ico
+; O icone da entrada em "Aplicativos e Recursos" vem do executavel, que agora
+; tem recurso de icone proprio.
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Languages]

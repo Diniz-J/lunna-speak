@@ -96,3 +96,33 @@ func conter(p Point, area Rect, tamanho Size) Point {
 	}
 	return p
 }
+
+// escalarPorDpi converte um tamanho em unidades logicas (96 dpi) para pixels
+// fisicos do monitor.
+//
+// POR QUE ISTO PASSOU A SER NECESSARIO. Ate o executavel ganhar manifest
+// (ADR-015), o processo era DPI-unaware: o Windows mentia sobre a tela e
+// ESTICAVA a janela ao compor. O pop-up de 440x132 aparecia com 660x198 numa
+// tela a 150% sem ninguem pedir -- borrado, mas do tamanho certo. Com o
+// manifest nao ha mais esticamento, e sem esta conta o pop-up sairia um terco
+// menor justamente nas telas boas.
+//
+// O WebView2 nao precisa de ajuda do lado de dentro: ele detecta a escala do
+// monitor e aplica em RasterizationScale, entao o documento continua medindo
+// 440x132 em pixels de CSS. O que ele NAO faz e redimensionar o controle
+// quando a janela hospedeira muda de tamanho -- isso e com quem chama.
+//
+// DPI invalido (zero, negativo) vira 96: a origem e uma chamada Win32 que
+// pode falhar, e cair no tamanho logico e o mesmo comportamento de antes.
+func escalarPorDpi(s Size, dpi int) Size {
+	if dpi <= 0 {
+		dpi = 96
+	}
+	// Arredonda em vez de truncar: a 150% a altura de 132 da 198 exatos, mas
+	// 125% sobre 132 da 171,25 -- truncar perderia um pixel em cada eixo, e
+	// o cartao tem borda arredondada que denuncia isso.
+	return Size{
+		W: (s.W*dpi + 48) / 96,
+		H: (s.H*dpi + 48) / 96,
+	}
+}

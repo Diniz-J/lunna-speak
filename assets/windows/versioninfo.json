@@ -1,0 +1,39 @@
+{
+  "FixedFileInfo": {
+    "FileVersion": {
+      "Major": 0,
+      "Minor": 0,
+      "Patch": 0,
+      "Build": 0
+    },
+    "ProductVersion": {
+      "Major": 0,
+      "Minor": 0,
+      "Patch": 0,
+      "Build": 0
+    },
+    "FileFlagsMask": "3f",
+    "FileFlags": "00",
+    "FileOS": "040004",
+    "FileType": "01",
+    "FileSubType": "00"
+  },
+  "StringFileInfo": {
+    "CompanyName": "Rodrigo Diniz",
+    "FileDescription": "lunna-speak - ditado por voz offline em portugues do Brasil",
+    "FileVersion": "0.0.0.0",
+    "InternalName": "lunna-speak.exe",
+    "LegalCopyright": "Rodrigo Diniz",
+    "OriginalFilename": "lunna-speak.exe",
+    "ProductName": "lunna-speak",
+    "ProductVersion": "0.0.0.0"
+  },
+  "VarFileInfo": {
+    "Translation": {
+      "LangID": "0416",
+      "CharsetID": "04B0"
+    }
+  },
+  "ManifestPath": "assets/windows/lunna-speak.exe.manifest",
+  "ApplicationIconPath": "assets/windows/lunna-speak.ico"
+}
