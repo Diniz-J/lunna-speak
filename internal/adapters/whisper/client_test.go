@@ -33,7 +33,6 @@ func pedidoDeTeste() ports.TranscribeRequest {
 		Language:      "pt",
 		InitialPrompt: "Kubernetes, goroutine, PostgreSQL.",
 		Temperature:   0,
-		Threads:       4,
 	}
 }
 
@@ -53,6 +52,7 @@ func TestTranscribeEnviaOMultipartEsperado(t *testing.T) {
 		prompt         string
 		responseFormat string
 		temperature    string
+		audioCtx       string
 		threads        string
 	}
 	var got recebido
@@ -79,6 +79,7 @@ func TestTranscribeEnviaOMultipartEsperado(t *testing.T) {
 		got.prompt = r.FormValue("prompt")
 		got.responseFormat = r.FormValue("response_format")
 		got.temperature = r.FormValue("temperature")
+		got.audioCtx = r.FormValue("audio_ctx")
 		got.threads = r.FormValue("threads")
 
 		// Um RIFF de verdade, nao qualquer coisa: o motor real recusaria.
@@ -130,8 +131,24 @@ func TestTranscribeEnviaOMultipartEsperado(t *testing.T) {
 	if got.temperature != "0.00" {
 		t.Errorf("temperature = %q, quer 0.00", got.temperature)
 	}
-	if got.threads != "4" {
-		t.Errorf("threads = %q, quer 4", got.threads)
+	// O ENCODER VAI DO TAMANHO DO AUDIO. segmentoDeTeste tem 6 amostras, menos
+	// de uma posicao: 6/320 = 0, e sobra so a margem de 64. Os tamanhos de
+	// verdade estao nos testes de audioContext, com tabela.
+	if got.audioCtx != "64" {
+		t.Errorf("audio_ctx = %q, quer 64 (0 posicoes de audio + 64 de margem)", got.audioCtx)
+	}
+	// E NAO VAI CAMPO `threads` NENHUM.
+	//
+	// A versao anterior mandava, e este teste afirmava que mandava -- passando,
+	// porque o servidor de teste le qualquer campo que chegue. O whisper-server
+	// de verdade nao conhece `threads` no formulario (a lista que ele aceita
+	// esta em examples/server/server.cpp) e descartava em silencio. Era um
+	// teste verde sobre um contrato que o outro lado nao honra.
+	//
+	// Threads e do PROCESSO: entra por --threads na linha de comando, no
+	// supervisor. Ver ADR-014.
+	if got.threads != "" {
+		t.Errorf("nao deveria mandar campo threads (o servidor ignora), mandou %q", got.threads)
 	}
 }
 

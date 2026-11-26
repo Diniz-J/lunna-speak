@@ -255,8 +255,8 @@ func (c *Client) buildForm(req ports.TranscribeRequest) (io.Reader, string, erro
 	if req.InitialPrompt != "" {
 		fields["prompt"] = req.InitialPrompt
 	}
-	if req.Threads > 0 {
-		fields["threads"] = strconv.Itoa(req.Threads)
+	if ctx := audioContext(req); ctx > 0 {
+		fields["audio_ctx"] = strconv.Itoa(ctx)
 	}
 	for k, v := range fields {
 		if err := mw.WriteField(k, v); err != nil {
@@ -268,6 +268,64 @@ func (c *Client) buildForm(req ports.TranscribeRequest) (io.Reader, string, erro
 	}
 	return &buf, mw.FormDataContentType(), nil
 }
+
+// audioContext decide o tamanho do encoder enviado em `audio_ctx`.
+//
+// POR QUE ISTO E A MAIOR ALAVANCA DE LATENCIA DO PROJETO. O encoder do whisper
+// processa sempre uma janela de 30 s: o tensor de entrada do mel e dimensionado
+// `2*n_ctx` (whisper.cpp, whisper_build_graph_conv), e n_ctx vale 1500 por
+// padrao. Um ditado de 3 s paga pelos outros 27 s de silencio -- na convolucao
+// e em cada camada de auto-atencao.
+//
+// E o custo e praticamente LINEAR nesse numero. Medido no i5-1235U com 4,3 s de
+// fala e ggml-small, 4 threads: contexto cheio 15,75 s; 768 (0,512 do cheio)
+// 8,15 s (0,517); 512 (0,341) 5,20 s (0,330). Tres pontos, tres coincidencias.
+//
+// UMA POSICAO = 320 AMOSTRAS = 20 ms. Vem de WHISPER_CHUNK_SIZE (30 s) dividido
+// por n_audio_ctx (1500), e a 16 kHz isso da 320 amostras.
+//
+// A MARGEM E ADITIVA, nao proporcional: +64 posicoes sao 1,28 s de folga fixa,
+// que serve igualmente bem para um ditado de 2 s e para um de 20 s. Uma margem
+// percentual daria folga de menos no curto e de sobra no longo.
+//
+// O RISCO, e por que a margem existe: o whisper.cpp valida SO o limite de cima
+// (recusa audio_ctx maior que o do modelo e registra ERROR). Nao ha aviso para
+// valor pequeno demais -- audio alem do que `2*n_ctx` cobre simplesmente nao
+// esta na saida do encoder, e a cauda do ditado pode sumir em silencio.
+//
+// A formula e a mesma que o Arara-voice usa em producao (WhisperTranscriber.
+// audioCtx), e la ela esta medida: 9,5 s de fala, contexto cheio 16,5 s contra
+// 5,0 s com contexto proporcional, MESMO TEXTO. Nao e evidencia nossa, mas e
+// evidencia de alguem que rodou com usuarios.
+//
+// NAO ARREDONDAMOS para multiplo de 4. O Arara faz isso, mas so na GPU: o
+// Metal do whisper.cpp aborta com GGML_ASSERT(nb01 % 8 == 0) quando o
+// audio_ctx nao e multiplo de 4. Em CPU o problema nao existe, e eles anotam o
+// motivo de nao arredondar sempre -- poucas posicoes a mais ja mudam o texto
+// de um trecho. Se este projeto algum dia usar GPU, isto volta a importar.
+func audioContext(req ports.TranscribeRequest) int {
+	if req.AudioContext > 0 {
+		// Valor explicito da configuracao: vai como esta. 1500 restaura o
+		// contexto cheio, que e a saida se a qualidade decepcionar.
+		return min(req.AudioContext, maxAudioContext)
+	}
+	n := len(req.Segment.Samples)
+	if n == 0 {
+		// Sem amostras nao ha o que dimensionar, e o Transcribe ja recusa
+		// segmento vazio antes de chegar aqui.
+		return 0
+	}
+	return min(n/amostrasPorPosicao+margemDePosicoes, maxAudioContext)
+}
+
+const (
+	// amostrasPorPosicao: 20 ms a 16 kHz. Ver audioContext.
+	amostrasPorPosicao = 320
+	// margemDePosicoes sao 1,28 s de folga sobre a duracao medida.
+	margemDePosicoes = 64
+	// maxAudioContext e o n_audio_ctx do modelo; acima dele o motor recusa.
+	maxAudioContext = 1500
+)
 
 // parseResponse converte a resposta do servidor em tipos de dominio.
 // Separada de Transcribe para ser testavel com JSON fixo, sem rede.

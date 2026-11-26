@@ -17,8 +17,16 @@ type TranscribeRequest struct {
 	InitialPrompt string
 	// Temperature 0 = deterministico (recomendado para ditado).
 	Temperature float32
-	// Threads 0 deixa o motor decidir.
-	Threads int
+	// AudioContext limita o encoder, em posicoes de 20 ms. 0 = o adaptador
+	// calcula pela duracao do segmento; > 0 vai como esta.
+	//
+	// NAO EXISTE "Threads" AQUI, e isso e deliberado. O numero de threads do
+	// whisper-server e do PROCESSO, nao da requisicao: entra na linha de
+	// comando (--threads) e so muda com o motor reiniciando. A versao anterior
+	// mandava um campo `threads` no formulario, que o servidor nao conhece e
+	// descartava em silencio -- e havia teste afirmando esse campo, porque o
+	// servidor de teste lia qualquer coisa. Ver ADR-014.
+	AudioContext int
 }
 
 // TranscribeResult e a resposta do motor.

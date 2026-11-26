@@ -69,7 +69,8 @@ e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
 | `binaryPath` | string | `""` | vazio = `<instalação>\engine\whisper-server.exe` |
 | `host` | string | `127.0.0.1` | **só loopback é aceito** na validação |
 | `port` | int | `0` | `0` = porta efêmera reservada no boot (ADR-002) |
-| `threads` | int | `0` | `0` = `NumCPU/2`, que dá a melhor latência sem travar a máquina |
+| `threads` | int | `0` | `0` **deixa o motor decidir**, que hoje é `min(4, NumCPU)` — o padrão do próprio `whisper-server`. Era documentado como `NumCPU/2` e nada calculava isso: uma máquina de 12 threads rodava com 4 (ver ADR-014). Um valor `> 0` vira `--threads` e **exige reiniciar o motor** |
+| `audioContext` | int | `0` | tamanho do encoder, em posições de 20 ms. `0` = **calculado pela duração** do áudio, que é a maior alavanca de latência do projeto; `1500` restaura o contexto cheio (comportamento anterior). Faixa 0–1500. Ver ADR-014 |
 | `gpu` | string | `auto` | `auto`, `off`, `cuda`. Seleciona a **variante do binário** |
 | `temperature` | float | `0` | 0 = determinístico (recomendado para ditado). Faixa 0–1 |
 | `beamSize` | int | `0` | `0` = greedy (menor latência); `5` melhora um pouco o WER a ~2× do custo |

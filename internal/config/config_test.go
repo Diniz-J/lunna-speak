@@ -317,3 +317,28 @@ func TestDepoisDeSalvarOArquivoExisteEOsPadroesNaoSaoUsados(t *testing.T) {
 		t.Error("com o arquivo em disco, UsedDefaults deveria ser false")
 	}
 }
+
+// O teto do audioContext e o n_audio_ctx do modelo: acima dele o whisper.cpp
+// recusa e registra ERROR. Zero significa "calculado pela duracao", que e o
+// padrao, e 1500 restaura o contexto cheio.
+func TestAudioContextAceitaAFaixaEhRecusaFora(t *testing.T) {
+	for _, v := range []int{0, 1, 256, 512, 1500} {
+		c := config.Default()
+		c.Whisper.AudioContext = v
+		if err := c.Validate(); err != nil {
+			t.Errorf("audioContext=%d deveria ser aceito: %v", v, err)
+		}
+	}
+	for _, v := range []int{-1, 1501, 9999} {
+		c := config.Default()
+		c.Whisper.AudioContext = v
+		err := c.Validate()
+		if err == nil {
+			t.Errorf("audioContext=%d deveria ser recusado", v)
+			continue
+		}
+		if !strings.Contains(err.Error(), "whisper.audioContext") {
+			t.Errorf("o erro deveria apontar o campo: %v", err)
+		}
+	}
+}

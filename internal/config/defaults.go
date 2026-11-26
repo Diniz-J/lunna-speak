@@ -36,7 +36,8 @@ func Default() Config {
 		Whisper: Whisper{
 			Host:                 "127.0.0.1",
 			Port:                 0, // porta efemera escolhida no boot
-			Threads:              0, // NumCPU/2
+			Threads:              0, // deixa o motor decidir: min(4, NumCPU)
+			AudioContext:         0, // calculado pela duracao do audio
 			GPU:                  "auto",
 			Temperature:          0,
 			BeamSize:             0, // greedy: menor latencia

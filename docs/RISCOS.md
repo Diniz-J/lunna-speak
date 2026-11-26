@@ -123,6 +123,32 @@ razão de existir. O `small` em CPU pode passar de 4 s de p95 em notebooks de
 > seria otimizar contra um caso patológico. A medição que vale é com voz, e é
 > a próxima.
 
+> **Medição com voz real, e é ruim.** i5-1235U, `ggml-small`, CPU: **2,7 a
+> 4,5 s de áudio levaram 13,9 a 16,2 s**, com um caso de 26,7 s. A meta é p95
+> abaixo de 4 s.
+>
+> A investigação achou dois ajustes mortos e uma alavanca ausente — ver
+> [ADR-014](DECISOES.md#adr-014--o-encoder-vai-do-tamanho-do-áudio-e-threads-é-do-processo).
+> Em resumo: `whisper.threads` não chegava ao motor por nenhum dos dois
+> caminhos (o motor rodava com 4 de 12 threads), e `audio_ctx` nunca era
+> enviado, então o encoder processava uma janela de 30 s para transcrever 3 s.
+> Medido nesta máquina, o tempo é praticamente **linear** no `audio_ctx`:
+>
+> | `audio_ctx` | tempo | fração do cheio |
+> |---|---|---|
+> | 1500 | 15,75 s | 1,000 |
+> | 768 | 8,15 s | 0,517 |
+> | 512 | 5,20 s | 0,330 |
+>
+> O caso de 26,7 s provavelmente é **cascata de fallback de temperatura** (o
+> whisper repete a decodificação de 0,0 a 1,0, até seis passagens, quando os
+> portões de qualidade falham). Hipótese, não medição.
+>
+> **O que ainda não foi medido:** a latência depois da correção, a qualidade com
+> contexto proporcional, e o valor certo de `threads` sob carga real — num CPU
+> híbrido a contagem de threads não diz em quais núcleos elas caem, e 10 threads
+> mediu **pior** que 8 e que 12.
+
 **Mitigação:** instrumentação desde o início (`domain.Metrics`,
 `metrics.cycle`, `latency_ms` no banco) e o [plano de benchmark](BENCHMARK.md)
 com metas numéricas e critério de aceitação explícito. Ajustes disponíveis sem

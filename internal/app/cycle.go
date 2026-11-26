@@ -51,7 +51,7 @@ func (o *Orchestrator) runCycle(ctx context.Context, rec recResult) {
 		Language:      cfg.Model.Language,
 		InitialPrompt: initialPrompt,
 		Temperature:   cfg.Whisper.Temperature,
-		Threads:       cfg.Whisper.Threads,
+		AudioContext:  cfg.Whisper.AudioContext,
 	})
 	cancelT()
 	m.TranscribeTime = o.deps.Clock.Since(tStart)

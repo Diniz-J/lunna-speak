@@ -749,3 +749,123 @@ testes existentes passavam por acidente — todos os exemplos de ditado técnico
 tinham texto *depois* do grupo, e o teste de limiar zero usava a anotação
 sozinha, onde os dois caminhos dão o mesmo resultado. Ver
 [TESTES.md](TESTES.md).
+
+---
+
+## ADR-014 — O encoder vai do tamanho do áudio, e `threads` é do processo
+
+**Contexto.** Primeira medição de latência com voz real, i5-1235U, `ggml-small`,
+CPU: **2,7 a 4,5 s de áudio levando 13,9 a 16,2 s**. A meta do
+[BENCHMARK.md](BENCHMARK.md) é p95 abaixo de 4 s. Nessa distância, o app não tem
+razão de existir — é mais rápido digitar.
+
+A investigação achou **dois ajustes que não faziam nada** e **uma alavanca que
+não existia no código**.
+
+### `whisper.threads` estava morto nos dois caminhos
+
+Isto é a quinta ocorrência do padrão que as varreduras anteriores vinham
+eliminando — e a primeira dupla:
+
+| caminho | o que acontecia |
+|---|---|
+| `supervisor.go` | passa `--threads` só quando `> 0`; o padrão é `0`, então **nada era passado** |
+| `client.go` (`buildForm`) | mandava um campo `threads` no multipart — que **não está** na lista de campos que o `whisper-server` aceita, e era descartado em silêncio |
+
+E `config.go` prometia `NumCPU/2`. O resultado real: o motor subia com o padrão
+dele, `min(4, NumCPU)` = **4 threads numa máquina de 12**. Medido: 4 threads dão
+15,3–16,2 s onde 12 dão 12,3–12,8 s.
+
+**Havia teste afirmando o campo morto**, e ele passava: o servidor de teste lê
+qualquer campo que chegue, então o teste verificava o nosso lado de um contrato
+que o outro lado não honra. Esse é o modo de falha que um servidor falso
+permissivo cria, e vale lembrar dele.
+
+**A correção não inventa um padrão novo**, de propósito. Os números desta
+máquina não apontam um vencedor óbvio — 12 é o melhor, 10 é o **pior** (16,4–20,3
+s), e `NumCPU/2` = 6 é medíocre (14,8–15,1). O 10 ser pior que o 8 **e** que o 12
+é a assinatura de um CPU híbrido: o i5-1235U tem 2 núcleos de desempenho e 8 de
+eficiência, e a contagem de threads não diz em quais eles caem. Além disso as
+medições foram com o motor sozinho, sem captura concorrente.
+
+Então: `0` passou a significar, e a dizer, **"deixa o motor decidir"**; quem
+quiser 12 põe 12 na configuração e agora funciona. O padrão certo fica para
+depois de medir sob carga real.
+
+> O Arara-voice usa `NumCPU − 2`, com o raciocínio explícito de *"sobram 2 para o
+> microfone e o resto do sistema"*, medido em Ryzen 5 5500 e Apple Silicon —
+> ambos homogêneos. Nesta máquina essa fórmula daria exatamente 10, o pior valor
+> medido. É um bom argumento com um resultado ruim aqui, e por isso não foi
+> copiado.
+
+### O encoder processava 30 s para transcrever 3 s
+
+Esta é a alavanca, e ela simplesmente não existia no código: **nunca enviávamos
+`audio_ctx`**.
+
+O encoder do whisper processa sempre uma janela de 30 s. O tensor de entrada do
+mel é dimensionado `2*n_ctx` (`whisper.cpp`, `whisper_build_graph_conv`), e
+`n_ctx` vale 1500 por padrão. Um ditado de 3 s paga pelos outros 27 s de
+silêncio — na convolução **e** em cada camada de auto-atenção.
+
+E o custo é praticamente **linear** nesse número. Medido nesta máquina, 4,3 s de
+fala, 4 threads:
+
+| `audio_ctx` | fração de 1500 | tempo | fração do cheio |
+|---|---|---|---|
+| 1500 (cheio) | 1,000 | 15,75 s | 1,000 |
+| 768 | 0,512 | 8,15 s | **0,517** |
+| 512 | 0,341 | 5,20 s | **0,330** |
+
+Três pontos, três coincidências.
+
+**Uma posição = 320 amostras = 20 ms**, de `WHISPER_CHUNK_SIZE` (30 s) dividido
+por `n_audio_ctx` (1500), a 16 kHz. Então a fórmula é a duração em posições mais
+uma folga:
+
+```go
+min(len(samples)/320 + 64, 1500)
+```
+
+**A margem é aditiva, não proporcional.** As 64 posições são 1,28 s de folga
+fixa, que serve igualmente bem para um ditado de 2 s e para um de 20 s. Uma
+margem percentual daria folga de menos justamente no curto, que é onde uma cauda
+cortada apareceria primeiro.
+
+**O risco, e por que a folga existe:** o whisper.cpp valida **só o limite de
+cima**. Não há aviso para valor pequeno demais — áudio além do que `2*n_ctx`
+cobre não está na saída do encoder, e a cauda do ditado pode sumir **em
+silêncio**. O campo interno chama-se `exp_n_audio_ctx`, "exp" de experimental.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Fixar `audio_ctx` num valor pequeno (512, por exemplo) | 512 cobre 10,24 s; um ditado mais longo perde a cauda sem erro. E para um ditado de 4 s ainda é 2,5× mais contexto que o necessário |
+| Margem proporcional (duração × 1,3) | folga de menos no curto, de sobra no longo |
+| Arredondar para múltiplo de 4, como o Arara | lá é exigência da **GPU**: o Metal aborta com `GGML_ASSERT(nb01 % 8 == 0)`. Em CPU não existe, e eles anotam que poucas posições a mais já mudam o texto de um trecho. Volta a importar se este projeto usar GPU |
+| Baixar o modelo em vez de encurtar o contexto | troca qualidade por velocidade; isto não troca nada observável (ver abaixo) |
+| Não mexer e aceitar 15 s | é o estado que motivou este ADR |
+
+**Trade-offs.** `audio_ctx` **muda o texto** — é parâmetro de inferência, não de
+desempenho puro. A qualidade com contexto proporcional não foi medida *neste
+projeto*; a saída é `whisper.audioContext = 1500`, que restaura o comportamento
+antigo sem recompilar.
+
+> **Evidência de terceiros, e ela é boa.** O Arara-voice usa exatamente esta
+> fórmula em produção (`WhisperTranscriber.audioCtx`), e lá está medida: 9,5 s de
+> fala, contexto cheio 16,5 s contra 5,0 s com contexto proporcional, **mesmo
+> texto**. Não é medição nossa, mas é de quem rodou com usuários.
+
+### O que isto não resolve
+
+Extrapolando a linearidade, um ditado de 4 s com `audio_ctx` de 200 cairia para
+~2,1 s a 4 threads. Mas a extrapolação vem de pontos entre 512 e 1500, e existe
+um piso que não encurta: a ida e volta HTTP, o cálculo do mel e os passos do
+decodificador, que dependem do número de tokens gerados.
+
+E a latência que o usuário **sente** continua sendo a espera inteira, porque o
+ditado só é transcrito depois que a tecla é solta. Cortar nas pausas e
+transcrever durante a fala é a camada seguinte, e é a que o Arara usa para pôr
+a fala na tela ~2 s depois de dita (contra ~8,5 s sem isso). Fica para outra
+decisão.

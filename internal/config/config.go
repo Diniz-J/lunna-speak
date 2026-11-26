@@ -101,8 +101,25 @@ type Whisper struct {
 	Host string `json:"host"`
 	// Port 0 = escolher porta livre no boot e passar ao processo filho.
 	Port int `json:"port"`
-	// Threads 0 = NumCPU/2, que e o que da melhor latencia sem travar a maquina.
+	// Threads 0 DEIXA O MOTOR DECIDIR, que hoje significa min(4, NumCPU) --
+	// o padrao do proprio whisper-server. Nao e NumCPU/2: este comentario
+	// prometia isso e nada no codigo calculava, entao uma maquina de 12
+	// threads rodava com 4. Ver ADR-014.
+	//
+	// Um valor > 0 vira --threads na linha de comando do processo filho.
+	// Mexer aqui exige reiniciar o motor; nao e por requisicao.
 	Threads int `json:"threads"`
+	// AudioContext limita o tamanho do encoder, em posicoes de 20 ms.
+	//
+	// 0 = CALCULADO PELA DURACAO do audio, que e o padrao e a maior alavanca
+	// de latencia do projeto: o encoder do whisper processa uma janela de 30 s
+	// (1500 posicoes) independente do audio ter 3 s, e o custo e praticamente
+	// linear nesse numero. Ver ADR-014.
+	//
+	// 1500 restaura o comportamento antigo (contexto cheio), e e a saida se a
+	// qualidade com contexto curto decepcionar: o campo e `exp_n_audio_ctx` no
+	// whisper.cpp, "exp" de experimental.
+	AudioContext int `json:"audioContext"`
 	// GPU: "auto" tenta a aceleracao disponivel no binario e cai para CPU;
 	// "off" forca CPU (--no-gpu); "cuda" exige o pacote cublas.
 	//
