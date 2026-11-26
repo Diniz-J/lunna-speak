@@ -535,6 +535,17 @@ async function main() {
     await p.close();
   });
 
+  // A frase de repouso aparece logo depois da colagem, junto do "pop": ela
+  // encerra o ciclo, e não convida a falar.
+  await teste('o pop-up em repouso diz "Pronto"', async () => {
+    const p = await abrirPopup(browser, base);
+    conferirIgual(await p.locator('#overlay-text').textContent(), 'Pronto', 'texto ao abrir');
+    await p.emitir('state.changed', { from: 'injecting', to: 'idle', cycleId: 'c1', mode: 'prose' });
+    await p.waitForFunction(() => document.getElementById('indicator').dataset.state === 'idle');
+    conferirIgual(await p.locator('#overlay-text').textContent(), 'Pronto', 'texto em idle');
+    await p.close();
+  });
+
   await teste('transcript.final mostra o texto ditado, como texto', async () => {
     const p = await abrirPopup(browser, base);
     const ditado = 'kubectl apply -f <deployment> & espera';
