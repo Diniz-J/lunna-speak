@@ -289,27 +289,51 @@ configurado"*. Quem instalasse o app e não editasse o JSON à mão não ditava.
 Mesmo padrão dos ajustes mortos da varredura anterior, agora no caminho
 crítico de subir o motor. Ver ADR-011.
 
+A ordem de busca é testada **por dentro** (`interno_test.go`), porque é a única
+forma de controlar os dois diretórios: pela API pública, o diretório do
+executável é o que `os.Executable` diz, e isso não se finge. Foi exatamente
+essa limitação que fez a primeira versão da regra passar nos testes e falhar na
+máquina do usuário.
+
 | Teste | O que prova |
 |---|---|
+| `EnginePathEm prefere o diretório do executável` | com motor nos **dois** lugares, ganha o da instalação |
+| `EnginePathEm cai para o diretório corrente` | o segundo degrau só entra quando o primeiro não tem motor |
+| `EnginePathEm sem motor nomeia o lugar da instalação` | o erro aponta onde o motor deveria estar |
+| `EnginePathEm sem diretório corrente não gera caminho relativo` | `os.Getwd` falhando não produz `engine\...` relativo |
 | `EnginePath respeita o caminho configurado` | o override volta **intacto**, sem ser recomposto |
 | `EnginePath padrão fica em engine` | absoluto, e termina em `engine\whisper-server[.exe]` |
-| `EnginePath não depende do diretório corrente` | troca de diretório com `t.Chdir` e o caminho **não muda** |
+| `EnginePath sem motor não depende do diretório corrente` | a propriedade que vale na mensagem de erro |
 | `EnginePath não fica no diretório de dados` | o motor é parte do programa, não dado do usuário |
 | `GPU não oferece vulkan` | o valor é recusado pela validação |
 | `GPU aceita o que tem pacote` | `auto`, `off` e `cuda` continuam válidos |
 
-O terceiro é o que tem valor de verdade — os outros poderiam ser satisfeitos
-por implementações erradas. Ele testa a **propriedade**, não o caminho: o mesmo
-`.exe` aberto do atalho do menu iniciar, do autostart no login ou de um duplo
-clique no explorador tem *cwd* diferentes, e o motor não pode se mover por
-isso. Asserir o caminho literal seria copiar a implementação para o teste.
+Os dois últimos pares existem para fechar o teste do par anterior: sem
+`GPU aceita o que tem pacote`, recusar **todos** os valores passaria no teste do
+`vulkan`; sem `EnginePathEm prefere o diretório do executável`, inverter a ordem
+de busca passaria no teste da queda.
 
-O último par existe porque, sem ele, recusar **todos** os valores passaria no
-teste do `vulkan`.
+Verificados por mutação: inverter a ordem de busca, remover a queda para o
+diretório corrente, nomear o diretório corrente no caso sem motor, remover a
+guarda do diretório vazio, ignorar o caminho configurado, perder o segmento
+`engine`, pôr o motor no diretório de dados, voltar a aceitar `vulkan` e recusar
+tudo — cada um mata exatamente um teste.
 
-Verificados por mutação: ignorar o caminho configurado, derivar do `cwd` em vez
-do executável, perder o segmento `engine`, pôr o motor no diretório de dados,
-voltar a aceitar `vulkan` e recusar tudo — cada um mata exatamente um teste.
+> **Uma dessas mutações sobreviveu primeiro, e o teste estava errado.** Remover
+> a guarda do diretório vazio não quebrava nada: o `existe` do teste dizia "sim"
+> para tudo, então a função devolvia no **primeiro** degrau e a guarda nunca era
+> alcançada. O teste afirmava cobrir um ramo que não executava. Corrigido, a
+> montagem passou a ser "não existe na instalação, existe no caminho relativo" —
+> e aí a mutação morre.
+>
+> No mesmo exame apareceu que a outra metade da guarda, `dirAtual != dirExe`,
+> era **inalcançável por qualquer teste**: o caminho calculado seria o mesmo que
+> `existe` acabou de recusar. Foi removida, em vez de ficar como ramo que nenhum
+> teste pode exercitar.
+>
+> E a primeira versão destes testes, com os diretórios escritos como `"/app"`,
+> passou em Linux e reprovou no runner do Windows — ver
+> [o ponto cego que o `GOOS=windows` não fecha](#o-ponto-cego-que-o-gooswindows-não-fecha).
 
 **O que isto não cobre.** Que o binário *sobe* nesta máquina: isso é o
 `lunnactl doctor`, que passou a resolver o caminho pelo mesmo `EnginePath` (três
@@ -376,6 +400,28 @@ como um usuário faria. Nenhum Wails, nenhum WebView2, nenhum Windows.
 Isso só é possível por uma decisão tomada antes: `bridge.js` é a única camada
 do frontend que conhece o objeto global do Wails. A regra existia no
 `frontend/README.md` desde o esqueleto; aqui ela paga.
+
+**Para rodar localmente**, o Playwright e o Chromium dele precisam estar
+instalados — não são dependência do módulo Go, e `node scripts/test-ui.mjs` num
+repositório recém-clonado falha com `Cannot find module 'playwright'`:
+
+```bash
+npm install --no-save playwright@1.49.1
+```
+
+```bash
+npx playwright install --with-deps chromium
+```
+
+```bash
+node scripts/test-ui.mjs
+```
+
+A versão é fixada de propósito, e é a mesma do CI: um Playwright que se
+atualiza sozinho transformaria uma mudança de renderização do Chromium numa
+falha de teste sem commit que a explique. `--no-save` porque o projeto não tem
+`package.json` — é Go com um frontend de arquivos estáticos, e não se cria uma
+árvore de dependências npm para rodar dois scripts.
 
 | Teste | O que prova |
 |---|---|
@@ -769,6 +815,28 @@ A regra prática: em asserção sobre caminho, compare com
 `filepath.Clean`/`filepath.Join`, nunca com uma string literal com `/`. Como
 **entrada** de teste, a string POSIX é legítima — é só do lado esperado que
 ela mente.
+
+**Segundo caso, e ele corrige a regra acima.** Os testes da ordem de busca do
+motor usavam `"/app"` e `"/repo"` como *entrada*, o que a regra dizia ser
+legítimo, e asseriam `filepath.IsAbs` no resultado. Verdes em Linux, vermelho
+no Windows:
+
+```
+o caminho tem de ser absoluto, veio "\app\engine\whisper-server.exe"
+```
+
+No Windows, um caminho que começa com `\` e **não traz letra de unidade não é
+absoluto** — é "rooted", que é outra coisa. `filepath.Join("/app", …)` produz
+exatamente isso.
+
+Então a entrada POSIX também mente, quando o que se afirma é uma **propriedade
+do caminho** (absoluto, mesmo volume, dentro de outro) e não só igualdade de
+strings. A correção foi tirar os literais: os diretórios vêm de `t.TempDir()`,
+que é absoluto de verdade nas duas plataformas.
+
+Regra ampliada: literal POSIX serve como entrada apenas quando a asserção é
+igualdade contra algo montado pelo mesmo `filepath.Join`. Se o teste afirma
+qualquer propriedade de caminho, a entrada tem de vir do sistema de arquivos.
 
 Não existe atalho local para essa classe: `GOOS=windows go test` não executa
 (binário de Windows em Linux). O job do Windows é a única rede, e é por isso

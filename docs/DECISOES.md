@@ -597,7 +597,7 @@ diretório temporário e aí é preciso `LUNNA_WHISPER_BINARY_PATH`.
 |---|---|
 | Usar uma tag `b*`, que tem binário recente | são *dev releases* pelo nome que o próprio projeto dá; e exige novo hash a cada troca. Possível, mas é outra decisão |
 | Procurar o motor no `PATH` | o motor é versionado com o app; pegar um `whisper-server` qualquer da máquina troca um erro claro por uma incompatibilidade silenciosa de flags (R-11) |
-| Cair para o diretório corrente quando o do executável não tem o motor | o padrão passaria a depender de como o app foi aberto — exatamente o bug que o parágrafo acima evita |
+| Cair para o diretório corrente quando o do executável não tem o motor | **esta foi revertida — ver a correção abaixo** |
 | Versionar o binário no repositório | dezenas de MB, licença própria, cadência de release independente |
 | Montar o nome do asset por fórmula e tentar | é o que havia; o erro aparecia só no download, com 404 e sem dizer o porquê |
 
@@ -617,3 +617,41 @@ fecharia o cruzamento.
 O que o hash garante é o que o projeto precisa: **um download futuro que não
 corresponda ao revisado aqui é recusado**, e o executável que entra no
 instalador não é um que ninguém olhou.
+
+> **Segunda medição, obtida.** O pacote foi baixado numa máquina Windows e o
+> `49dcc16d…674a` bateu. São duas medições por caminhos independentes (rede e
+> máquina diferentes), que é o mesmo grau de confiança do `ggml-small`.
+
+### Correção: o diretório corrente passou a ser consultado
+
+Esta decisão rejeitava cair para o diretório corrente, com o argumento de que
+*"o padrão passaria a depender de como o app foi aberto"*. O argumento está
+certo sobre o risco e **errado sobre o saldo**, e isso só apareceu ao rodar:
+
+```
+whisper-server  ERRO  C:\...\Temp\go-build3070943302\b001\exe\engine\whisper-server.exe ausente
+```
+
+`go run` compila para um diretório temporário, então `os.Executable` aponta
+para lá. O efeito é que **o comando que a própria documentação manda rodar** —
+`go run ./cmd/lunnactl doctor` — procurava o motor dentro do `go-build` e
+falhava. Um padrão cuja única virtude é ser determinístico, e que não funciona
+no caminho mais usado, não está pagando o próprio preço.
+
+A regra agora tem três degraus, e o risco rejeitado continua endereçado:
+
+1. **o diretório do executável ganha sempre**;
+2. o diretório corrente entra **só se** o primeiro não tem o motor;
+3. não achando em nenhum, devolve o caminho do **primeiro**, para o erro
+   nomear onde o motor deveria estar.
+
+O degrau 2 é inalcançável numa instalação com o motor no lugar — que é o caso
+de produção. Ele só entra quando a instalação está sem motor, e aí usar um
+`engine\` do diretório corrente é melhor que não ditar, desde que fique
+visível. Fica: o caminho é absoluto, o `doctor` o imprime e o log do boot
+registra `motor=`. Quem vir um caminho de repositório num app instalado sabe na
+hora o que aconteceu.
+
+A alternativa era deixar o padrão quebrado em desenvolvimento e exigir
+`LUNNA_WHISPER_BINARY_PATH` — uma variável de ambiente para contornar um
+padrão que existe justamente para não precisar de configuração.

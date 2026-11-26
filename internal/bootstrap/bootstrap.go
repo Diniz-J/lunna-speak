@@ -262,6 +262,11 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	logger.Info("lunna-speak montado",
 		slog.String("versao", o.Version),
 		slog.String("dados", dataDir),
+		// O caminho do motor fica no log porque ele e RESOLVIDO, nao
+		// configurado: e a unica forma de quem le o log saber de onde o
+		// binario veio -- do diretorio da instalacao, do diretorio corrente ou
+		// da configuracao. Ver config.EnginePath.
+		slog.String("motor", enginePath),
 		slog.String("modelo", cfg.Model.Active),
 		slog.Bool("config_criada", loaded.Created))
 	return a, nil
