@@ -106,6 +106,23 @@ sentidos (`TestNivelDeIntegridadeDoProprioProcesso`,
 razão de existir. O `small` em CPU pode passar de 4 s de p95 em notebooks de
 4 núcleos.
 
+> **Primeira medição, e por que ela NÃO conta.** O primeiro ciclo real
+> registrou `rtf=7.70` — 15,5 s para transcrever 2 s de áudio, mais de 7× o
+> tempo real, muito acima do tolerável.
+>
+> **A entrada era um tom senoidal de 220 Hz**, não fala, e isso provavelmente
+> infla o número por um mecanismo conhecido: quando a decodificação falha os
+> portões de qualidade, o whisper **repete** com temperatura crescente —
+> `0,0 → 0,2 → … → 1,0`, até **seis passagens** (`src/whisper.cpp`, a escada
+> construída a partir de `temperature_inc`). Um tom puro falha esses portões.
+> Seis passagens sobre um `rtf` de ~1,3 dariam ~7,7, que é o que apareceu; a
+> aritmética fecha, mas isso é hipótese consistente, não medição isolada.
+>
+> O que fica registrado: **o número existe e não serve para decidir nada sobre
+> latência de fala.** Mexer em `threads`, `beamSize` ou modelo com base nele
+> seria otimizar contra um caso patológico. A medição que vale é com voz, e é
+> a próxima.
+
 **Mitigação:** instrumentação desde o início (`domain.Metrics`,
 `metrics.cycle`, `latency_ms` no banco) e o [plano de benchmark](BENCHMARK.md)
 com metas numéricas e critério de aceitação explícito. Ajustes disponíveis sem
@@ -184,6 +201,24 @@ continua funcionando).
 > relatar. Fica registrado aqui porque é dado de campo, e não hipótese.
 
 ### R-09 — Qualidade em pt-BR técnico abaixo do útil
+
+> **Materializado na primeira execução do ciclo completo**, e na forma mais
+> visível que o risco tem: o app colou no editor um texto que ninguém falou.
+>
+> ```
+> msg="ditado concluido" texto="[MÚSICA DE FUNDO] " audio_ms=2000
+> ```
+>
+> O filtro de alucinação estava ligado e **correto** — o caso não era dele. A
+> regra do `no_speech_prob` pega frase inventada sobre silêncio; uma anotação
+> de evento sonoro tem `no_speech_prob` baixo, porque o modelo está confiante.
+> Precisou de uma segunda regra, estrutural. Ver
+> [ADR-012](DECISOES.md#adr-012--anotação-de-evento-sonoro-sai-pela-estrutura-e-o---suppress-nst-fica-de-fora),
+> que também explica por que a flag `--suppress-nst` do motor, feita para isto,
+> não serve aqui.
+>
+> O episódio diz algo sobre o risco em si: a entrada era um tom sintético, não
+> fala. Com voz de verdade o modo de falha será outro, e ainda não foi medido.
 
 O whisper erra `kubectl`, `gRPC`, `systemd`. **Mitigação:** dicionário em duas
 frentes (`initial_prompt` + substituição textual) e `wer_terms` como métrica de

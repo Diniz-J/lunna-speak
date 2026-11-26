@@ -8,12 +8,15 @@ IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 > Todos os adaptadores de plataforma estão implementados e o CI roda build, vet,
 > lint e testes no Windows, no Linux, com cgo e num Chromium.
 >
-> O primeiro diagnóstico numa máquina Windows de verdade passou: o
-> `whisper-server` sobe, carrega o `ggml-small` e responde ao `/health` —
-> `lunnactl doctor` o inicia de fato, espera e derruba. O que falta é medição
-> com voz: latência, qualidade em pt-BR técnico e o comportamento do pop-up
-> sobre aplicativos de verdade. Veja [o que já funciona](#o-que-já-funciona) e
-> [o que falta](#o-que-falta).
+> **O ciclo completo já rodou numa máquina Windows de verdade**: atalho →
+> captura → VAD → `whisper-server` → pós-processamento → colagem. O motor sobe,
+> carrega o `ggml-small` e transcreve.
+>
+> O que falta é medição **com voz**. A primeira execução foi com áudio
+> sintético, e já rendeu um bug real (uma anotação de música foi colada, ver
+> [ADR-012](docs/DECISOES.md)) e um número de latência que
+> [não serve para decidir nada](docs/RISCOS.md) — a entrada era patológica.
+> Veja [o que já funciona](#o-que-já-funciona) e [o que falta](#o-que-falta).
 
 <p align="center">
   <img src="docs/telas/01-inicio.png" alt="Janela principal do lunna-speak" width="820">

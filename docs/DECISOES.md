@@ -655,3 +655,97 @@ hora o que aconteceu.
 A alternativa era deixar o padrão quebrado em desenvolvimento e exigir
 `LUNNA_WHISPER_BINARY_PATH` — uma variável de ambiente para contornar um
 padrão que existe justamente para não precisar de configuração.
+
+---
+
+## ADR-012 — Anotação de evento sonoro sai pela estrutura, e o `--suppress-nst` fica de fora
+
+**Contexto.** Primeira execução do ciclo completo numa máquina Windows, com o
+tom sintético de `-fake-audio` no lugar do microfone. O ditado terminou:
+
+```
+msg="ditado concluido" texto="[MÚSICA DE FUNDO] " audio_ms=2000 e2e_ms=15566
+```
+
+O texto foi **colado**. E o filtro de alucinação ([#23](https://github.com/Diniz-J/lunna-speak/pull/23))
+estava ligado por padrão, com o limiar de fábrica.
+
+### A regra existente estava correta, e o caso não era dela
+
+Isso importa para não "consertar" o que funciona. `post.noSpeechThreshold` usa
+`no_speech_prob`, que é a probabilidade do token de *"não houve fala"*. Numa
+legenda fantasma sobre silêncio ela é alta, e a regra pega.
+
+Numa anotação de evento sonoro ela é **baixa — e deve ser**. O modelo não ficou
+inseguro sobre haver fala: ele identificou música com confiança e a anotou no
+formato que usa para isso. Subir o limiar para pegar esse caso cortaria fala
+legítima, e seria tratar confiança como se fosse erro.
+
+São dois fenômenos distintos, e precisavam de duas regras.
+
+### Por que isto **não** é a lista de frases proibidas que o ADR-006 recusou
+
+A recusa de antes era sobre adivinhar **conteúdo**: manter uma lista de frases
+que o modelo costuma inventar é uma corrida infinita contra o corpus de treino,
+e perde em qualquer língua que ninguém previu.
+
+Esta regra não olha conteúdo. Olha **estrutura**: o whisper delimita evento
+sonoro entre colchetes ou parênteses, e símbolo musical é símbolo musical em
+qualquer língua. `[MÚSICA DE FUNDO]`, `[BLANK_AUDIO]`, `(risos)` e `♪♪` caem
+pela forma, sem que ninguém precise prever o texto.
+
+A disciplina que mantém isso honesto: **só cai o que é anotação por inteiro.**
+`vamos (eu acho) subir o cluster` fica, porque há fala fora do grupo; e
+`subir o cluster (eu acho)` também fica, porque a anotação tem de **começar** a
+frase. Dois grupos com fala no meio — `[a] e [b]` — não são anotação.
+
+### Por que o `--suppress-nst` do motor fica de fora, existindo para exatamente isto
+
+O `whisper-server` tem a flag, e também aceita `suppress_nst` por requisição.
+Seria uma linha. **E destruiria o propósito do produto.**
+
+A implementação põe em `-INFINITY` o logit de cada token desta lista
+(`src/whisper.cpp`, `non_speech_tokens`):
+
+```
+" # ( ) * + / : ; < = > @ [ \ ] ^ _ ` { | } ~ ♪ ♫ ♬ ...
+```
+
+Num ditado de prosa, aceitável. Aqui o alvo declarado é **pt-BR técnico** — o
+`initial_prompt` do dicionário existe para acertar `kubectl`, `gRPC`,
+`Terraform`. Com esses tokens suprimidos, ninguém ditaria:
+
+| ditado | o que se perde |
+|---|---|
+| `kubectl apply -f deploy.yaml` | `/`, e `-` no começo de palavra |
+| `@decorator`, `#define` | `@`, `#` |
+| `user_id`, `C++`, `x = 1` | `_`, `+`, `=` |
+| `https://exemplo.com/api` | `:`, `/` |
+| `<div>`, `a | b` | `<`, `>`, `|` |
+
+A flag resolveria o sintoma cortando justamente o que o app existe para
+transcrever. Foi **verificada no código do whisper.cpp v1.9.2**, não suposta.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| `--suppress-nst` / `suppress_nst` no motor | suprime a pontuação técnica — a tabela acima |
+| Subir o `noSpeechThreshold` | o `no_speech_prob` da anotação é **baixo**; subir o limiar corta fala, não anotação |
+| Lista de frases (`"[MÚSICA DE FUNDO]"`, `"[BLANK_AUDIO]"`, …) | é o conteúdo-adivinhado que o ADR-006 recusou, e quebra em qualquer idioma não previsto |
+| Deixar passar, já que só aparece com áudio sem fala | foi colado no editor de alguém. É o R-09 na forma mais visível |
+| Regex sobre o texto inteiro | descartaria `o pod (o que subiu) caiu`; a regra precisa ser por **frase** e por posição |
+
+**Trade-offs.** Quem ditar *"abre colchete nome fecha colchete"* perde a frase:
+chega como `[nome]` e é indistinguível de anotação. É raro, e a alternativa é
+colar `[MÚSICA DE FUNDO]` dentro do código de alguém. Quem precisar do contrário
+desliga `post.dropHallucinations` — e aí perde as duas regras, porque elas
+respondem à mesma pergunta.
+
+**O que a mutação pegou, e vale registrar.** Duas mutações sobreviveram à
+primeira versão da suíte: remover a exigência de que a anotação **comece** a
+frase, e mandar o limiar zero pelo caminho "sem frases". Em ambos os casos os
+testes existentes passavam por acidente — todos os exemplos de ditado técnico
+tinham texto *depois* do grupo, e o teste de limiar zero usava a anotação
+sozinha, onde os dois caminhos dão o mesmo resultado. Ver
+[TESTES.md](TESTES.md).

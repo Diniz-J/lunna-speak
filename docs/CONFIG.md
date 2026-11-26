@@ -116,7 +116,7 @@ diagnóstico. Ver [`RISCOS.md`, R-11](RISCOS.md#r-11--mudança-no-whisper-server
 |---|---|---|---|
 | `dictionaryEnabled` | bool | `true` | substituição textual das variantes |
 | `dictionaryInPrompt` | bool | `true` | injeta os termos no `initial_prompt` |
-| `dropHallucinations` | bool | `true` | descarta frases com `no_speech_prob` alto (legendas fantasma do whisper em silêncio) |
+| `dropHallucinations` | bool | `true` | descarta o que o modelo emitiu e ninguém falou, por **duas** regras: `no_speech_prob` acima do limiar (legendas fantasma sobre silêncio) e anotação de evento sonoro — `[MÚSICA DE FUNDO]`, `(risos)`, `♪♪` — reconhecida pela estrutura, não por lista de frases. Ver ADR-012 |
 | `noSpeechThreshold` | float | `0.6` | limiar usado acima. Faixa 0–1 |
 | `llm.enabled` | bool | `false` | limpeza por LLM local — previsto, não implementado |
 | `llm.endpoint` | string | `http://127.0.0.1:11434/v1/chat/completions` | **só loopback**; endpoint remoto é **recusado** pela validação |

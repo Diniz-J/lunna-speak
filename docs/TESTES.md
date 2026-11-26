@@ -187,6 +187,55 @@ Quatro decisões, todas com teste e verificadas por mutação:
   "nada foi reconhecido no áudio" para texto vazio. Devolver erro faria o
   contrato do pós-processamento descartar o resultado e **colar a invenção**.
 
+#### A segunda regra, e o caso real que a exigiu
+
+Na primeira execução do ciclo completo, com `-fake-audio`, o ditado colou:
+
+```
+msg="ditado concluido" texto="[MÚSICA DE FUNDO] " audio_ms=2000
+```
+
+A regra do limiar estava ligada e **correta**. O caso não era dela: o modelo
+não ficou inseguro sobre haver fala, ele identificou música com confiança e
+anotou. O `no_speech_prob` fica **baixo** — e por isso os testes abaixo usam
+probabilidade de fala legítima, não alta.
+
+A segunda regra olha **estrutura**, não conteúdo: anotação delimitada por
+colchetes ou parênteses, ou só símbolo musical. Ver
+[ADR-012](DECISOES.md#adr-012--anotação-de-evento-sonoro-sai-pela-estrutura-e-o---suppress-nst-fica-de-fora),
+que registra por que a flag `--suppress-nst` do motor não serve aqui.
+
+| Teste | O que prova |
+|---|---|
+| `descarta a anotação de música que foi colada` | o caso exato do log, com o espaço à direita que ele tinha |
+| `descarta anotações em qualquer delimitador` | `[…]`, `(…)` e `♪♪` |
+| `não toca em ditado técnico` | `kubectl apply -f`, `@decorator`, `user_id`, `C++`, `x = 1`, URL |
+| `fala terminada em parêntese não é anotação` | `subir o cluster (eu acho)` **fica** |
+| `dois grupos com fala no meio não são anotação` | `[a] e [b]` fica |
+| `anotação sem segmentos também é descartada` | a regra age sobre `Text` quando o motor responde em `json` simples |
+| `sem segmentos a fala de verdade fica intacta` | o par: sem ele, apagar tudo passaria no teste de cima |
+| `limiar zero não desliga a regra estrutural` | zero significa "sem regra de probabilidade" |
+| `limiar zero ainda descarta anotação no meio da fala` | e a regra estrutural age **por frase**, não sobre o texto inteiro |
+
+O terceiro é o que protege o propósito do app: se a regra comesse pontuação,
+faria o que o `--suppress-nst` faria — destruir o que o produto existe para
+transcrever.
+
+> **Duas mutações sobreviveram à primeira versão desta suíte**, e as duas
+> apontavam lacunas reais:
+>
+> - **remover a exigência de que a anotação comece a frase** não quebrava nada.
+>   Todos os exemplos de ditado técnico tinham texto *depois* do grupo, e a
+>   guarda dos "dois grupos" os salvava por acidente. Faltava o caso
+>   `subir o cluster (eu acho)` — fala terminando em parêntese;
+> - **mandar o limiar zero pelo caminho "sem frases"** também passava, porque o
+>   teste de limiar zero usava a anotação **sozinha** — e ali os dois caminhos
+>   dão o mesmo resultado. Com fala junto eles divergem: o caminho errado olha
+>   o texto completo, que não começa com delimitador, e deixa a anotação passar.
+>
+> As duas lacunas têm a mesma forma: o teste cobria o caso em que o certo e o
+> errado coincidem. É o que a mutação encontra e a leitura não.
+
 O filtro é o **primeiro** da cadeia: não faz sentido aplicar o dicionário, nem
 gastar uma ida ao LLM local, sobre uma frase que vai ser descartada.
 

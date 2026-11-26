@@ -141,3 +141,170 @@ func TestDescartarTudoNaoEErro(t *testing.T) {
 		t.Errorf("texto = %q", out.Text)
 	}
 }
+
+// A REGRA ESTRUTURAL, e o caso real que a motivou.
+//
+// Na primeira execucao do ciclo numa maquina Windows, com o tom sintetico no
+// lugar do microfone, o ditado terminou colando `[MÚSICA DE FUNDO] `. A regra
+// do limiar estava ligada e correta -- o caso simplesmente nao era dela: o
+// modelo nao ficou inseguro sobre haver fala, ele identificou um evento sonoro
+// e o anotou. O no_speech_prob fica BAIXO, e por isso os testes abaixo usam
+// probabilidade de fala legitima.
+
+// O caso exato do log, com o espaco a direita que ele tinha.
+func TestDescartaAAnotacaoDeMusicaQueFoiColada(t *testing.T) {
+	out := processar(t, 0.6, domain.Transcript{
+		Text:    "[MÚSICA DE FUNDO] ",
+		Phrases: []domain.Phrase{frase("[MÚSICA DE FUNDO] ", 0.02)},
+	})
+	if out.Text != "" {
+		t.Errorf("a anotacao deveria ter sido descartada, sobrou %q", out.Text)
+	}
+}
+
+func TestDescartaAnotacoesEmQualquerDelimitador(t *testing.T) {
+	for _, anotacao := range []string{
+		"[MÚSICA DE FUNDO]", "[BLANK_AUDIO]", "[APPLAUSE]",
+		"(música)", "(risos)", "♪♪", "♪ ♪ ♪", "[ silêncio ]",
+	} {
+		out := processar(t, 0.6, domain.Transcript{
+			Text:    anotacao,
+			Phrases: []domain.Phrase{frase(anotacao, 0.01)},
+		})
+		if out.Text != "" {
+			t.Errorf("%q deveria ser descartado, sobrou %q", anotacao, out.Text)
+		}
+	}
+}
+
+// O CASO QUE PROTEGE O PROPOSITO DO APP. O alvo e ditado tecnico: se a regra
+// comesse pontuacao, ela faria o que o --suppress-nst do motor faria, que e
+// destruir justamente o que o produto existe para transcrever.
+func TestNaoTocaEmDitadoTecnico(t *testing.T) {
+	for _, texto := range []string{
+		"kubectl apply -f deploy.yaml",
+		"@decorator em cima da função",
+		"o campo user_id é obrigatório",
+		"x = 1 e y = 2",
+		"roda em C++ e em Go",
+		"abre https://exemplo.com/api",
+		"o pod (o que subiu agora) caiu",
+		"vamos (eu acho) subir o cluster",
+	} {
+		in := domain.Transcript{
+			Text:    texto,
+			Phrases: []domain.Phrase{frase(texto, 0.02)},
+		}
+		out := processar(t, 0.6, in)
+		if out.Text != texto {
+			t.Errorf("texto tecnico foi alterado: %q -> %q", texto, out.Text)
+		}
+	}
+}
+
+// Dois grupos com fala entre eles nao sao uma anotacao. Sem esta guarda,
+// olhar so o primeiro e o ultimo caractere descartaria a frase inteira.
+func TestDoisGruposComFalaNoMeioNaoSaoAnotacao(t *testing.T) {
+	texto := "[a] e [b]"
+	out := processar(t, 0.6, domain.Transcript{
+		Text:    texto,
+		Phrases: []domain.Phrase{frase(texto, 0.02)},
+	})
+	if out.Text != texto {
+		t.Errorf("texto = %q, quer %q", out.Text, texto)
+	}
+}
+
+// A regra estrutural age mesmo SEM segmentos: num `json` simples o texto vem
+// inteiro numa string so, que e exatamente a forma em que a anotacao chega.
+func TestAnotacaoSemSegmentosTambemEDescartada(t *testing.T) {
+	out := processar(t, 0.6, domain.Transcript{Text: "[MÚSICA DE FUNDO]"})
+	if out.Text != "" {
+		t.Errorf("sem segmentos a anotacao deveria cair, sobrou %q", out.Text)
+	}
+}
+
+// E sem segmentos a fala de verdade continua intacta -- sem este par, apagar
+// tudo passaria no teste de cima.
+func TestSemSegmentosAFalaDeVerdadeFicaIntacta(t *testing.T) {
+	in := domain.Transcript{Text: "subir o cluster com kubectl"}
+	out := processar(t, 0.6, in)
+	if out.Text != in.Text {
+		t.Errorf("texto = %q, quer %q", out.Text, in.Text)
+	}
+}
+
+// Limiar zero desliga SO a regra do limiar. Zero significa "sem regra de
+// probabilidade", e nunca "aceite anotacao de musica".
+func TestLimiarZeroNaoDesligaARegraEstrutural(t *testing.T) {
+	out := processar(t, 0, domain.Transcript{
+		Text:    "[MÚSICA DE FUNDO]",
+		Phrases: []domain.Phrase{frase("[MÚSICA DE FUNDO]", 0.99)},
+	})
+	if out.Text != "" {
+		t.Errorf("com limiar zero a anotacao ainda deveria cair, sobrou %q", out.Text)
+	}
+}
+
+// Anotacao no meio de fala: cai a anotacao, fica a fala. E o caso realista de
+// alguem que fala, para, e o modelo anota o silencio com musica ao fundo.
+func TestDescartaSoAAnotacaoEMantemAFala(t *testing.T) {
+	out := processar(t, 0.6, domain.Transcript{
+		Text: "subir o cluster. [MÚSICA DE FUNDO]",
+		Phrases: []domain.Phrase{
+			frase("subir o cluster.", 0.03),
+			frase("[MÚSICA DE FUNDO]", 0.02),
+		},
+	})
+	if out.Text != "subir o cluster." {
+		t.Errorf("texto = %q", out.Text)
+	}
+	if len(out.Phrases) != 1 {
+		t.Errorf("deveria sobrar uma frase, sobraram %d", len(out.Phrases))
+	}
+}
+
+// ANOTACAO TEM DE COMECAR A FRASE. Os dois testes abaixo existem porque a
+// mutacao que removia essa exigencia SOBREVIVEU a primeira versao da suite:
+// todos os exemplos de ditado tecnico tinham texto DEPOIS do grupo, e a guarda
+// dos "dois grupos" os salvava por acidente.
+//
+// Sem a exigencia, qualquer fala terminada em parentese cairia inteira.
+func TestFalaTerminadaEmParenteseNaoEAnotacao(t *testing.T) {
+	for _, texto := range []string{
+		"subir o cluster (eu acho)",
+		"usa o kubectl (versão nova)",
+		"o erro é no handler [auth]",
+	} {
+		in := domain.Transcript{
+			Text:    texto,
+			Phrases: []domain.Phrase{frase(texto, 0.02)},
+		}
+		out := processar(t, 0.6, in)
+		if out.Text != texto {
+			t.Errorf("fala com grupo no fim foi descartada: %q -> %q", texto, out.Text)
+		}
+	}
+}
+
+// E com limiar zero a regra estrutural tem de agir POR FRASE, nao sobre o
+// texto inteiro. A mutacao que mandava o limiar zero para o caminho "sem
+// frases" tambem sobreviveu: o teste anterior usava a anotacao sozinha, e ali
+// os dois caminhos dao o mesmo resultado. Com fala junto eles divergem -- o
+// caminho errado olha o texto completo, que nao comeca com delimitador, e
+// deixa a anotacao passar.
+func TestLimiarZeroAindaDescartaAnotacaoNoMeioDaFala(t *testing.T) {
+	out := processar(t, 0, domain.Transcript{
+		Text: "subir o cluster. [MÚSICA DE FUNDO]",
+		Phrases: []domain.Phrase{
+			frase("subir o cluster.", 0.03),
+			frase("[MÚSICA DE FUNDO]", 0.02),
+		},
+	})
+	if out.Text != "subir o cluster." {
+		t.Errorf("texto = %q, quer %q", out.Text, "subir o cluster.")
+	}
+	if len(out.Phrases) != 1 {
+		t.Errorf("deveria sobrar uma frase, sobraram %d", len(out.Phrases))
+	}
+}
