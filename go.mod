@@ -1,6 +1,6 @@
 module github.com/Diniz-J/lunna-speak
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/gen2brain/malgo v0.11.28
