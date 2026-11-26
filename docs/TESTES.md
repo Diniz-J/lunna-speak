@@ -330,6 +330,10 @@ tudo — cada um mata exatamente um teste.
 > era **inalcançável por qualquer teste**: o caminho calculado seria o mesmo que
 > `existe` acabou de recusar. Foi removida, em vez de ficar como ramo que nenhum
 > teste pode exercitar.
+>
+> E a primeira versão destes testes, com os diretórios escritos como `"/app"`,
+> passou em Linux e reprovou no runner do Windows — ver
+> [o ponto cego que o `GOOS=windows` não fecha](#o-ponto-cego-que-o-gooswindows-não-fecha).
 
 **O que isto não cobre.** Que o binário *sobe* nesta máquina: isso é o
 `lunnactl doctor`, que passou a resolver o caminho pelo mesmo `EnginePath` (três
@@ -811,6 +815,28 @@ A regra prática: em asserção sobre caminho, compare com
 `filepath.Clean`/`filepath.Join`, nunca com uma string literal com `/`. Como
 **entrada** de teste, a string POSIX é legítima — é só do lado esperado que
 ela mente.
+
+**Segundo caso, e ele corrige a regra acima.** Os testes da ordem de busca do
+motor usavam `"/app"` e `"/repo"` como *entrada*, o que a regra dizia ser
+legítimo, e asseriam `filepath.IsAbs` no resultado. Verdes em Linux, vermelho
+no Windows:
+
+```
+o caminho tem de ser absoluto, veio "\app\engine\whisper-server.exe"
+```
+
+No Windows, um caminho que começa com `\` e **não traz letra de unidade não é
+absoluto** — é "rooted", que é outra coisa. `filepath.Join("/app", …)` produz
+exatamente isso.
+
+Então a entrada POSIX também mente, quando o que se afirma é uma **propriedade
+do caminho** (absoluto, mesmo volume, dentro de outro) e não só igualdade de
+strings. A correção foi tirar os literais: os diretórios vêm de `t.TempDir()`,
+que é absoluto de verdade nas duas plataformas.
+
+Regra ampliada: literal POSIX serve como entrada apenas quando a asserção é
+igualdade contra algo montado pelo mesmo `filepath.Join`. Se o teste afirma
+qualquer propriedade de caminho, a entrada tem de vir do sistema de arquivos.
 
 Não existe atalho local para essa classe: `GOOS=windows go test` não executa
 (binário de Windows em Linux). O job do Windows é a única rede, e é por isso
