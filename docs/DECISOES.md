@@ -36,7 +36,9 @@ Estilos obrigatórios do pop-up, com o motivo de cada um:
 | `WS_EX_NOACTIVATE` | não ativa a janela ao aparecer — requisito duro |
 | `WS_EX_TOPMOST` | fica sobre a janela de destino |
 | `WS_EX_TOOLWINDOW` | fora do Alt+Tab e da barra de tarefas |
-| `WS_EX_LAYERED` | transparência |
+| `WS_EX_LAYERED` | opacidade, e leva o clique do `WS_EX_TRANSPARENT` até a janela de outro processo |
+| `WS_EX_TRANSPARENT` | o clique atravessa o pop-up (acrescentado pela medição do R-01) |
+| `WS_EX_NOREDIRECTIONBITMAP` | a janela não tem superfície própria, e a margem em volta do cartão fica transparente |
 | `WS_POPUP` | sem borda e sem barra de título |
 
 O documento do pop-up (`frontend/overlay/`) **não pode conter nada focável**
@@ -95,6 +97,42 @@ interativo**. Conteúdo focável dentro dele é ativado pelo clique apesar do
 `MA_NOACTIVATE` — medido comparando a mesma janela com e sem um controle
 `EDIT`. Portanto: nada focável no documento do overlay, e `WS_EX_TRANSPARENT`
 no estilo, para o clique atravessar para a janela de baixo.
+
+### Medido em 25/11/2026: o pop-up era um bloco branco
+
+**Contexto.** No primeiro uso real o pop-up apareceu como um retângulo branco e
+estático. A página carregava; o controle do WebView2, criado dentro de uma
+janela oculta, é que continuava **invisível** quando ela aparecia.
+
+Variantes comparadas na mesma máquina, com a janela de produção. "Clique
+atravessa" quer dizer que `WindowFromPoint` no centro do pop-up devolveu a
+janela de baixo; não é um clique real.
+
+| Variante | Desenha | Fundo transparente | Clique atravessa |
+|---|---|---|---|
+| como estava | não | não | sim |
+| `Hide`/`Show` ao fim da navegação | sim | não | sim |
+| o anterior + fundo do controle transparente | sim | não (aparece o pincel branco) | sim |
+| `NOREDIRECTIONBITMAP` **no lugar** de `LAYERED` | sim | sim | **não** |
+| **os dois estilos juntos** | sim | sim | sim |
+
+**Decisão.** Esconder e mostrar o controle uma vez, ao fim da primeira
+navegação; definir o fundo do controle com alfa zero; e acrescentar
+`WS_EX_NOREDIRECTIONBITMAP` mantendo `WS_EX_LAYERED`.
+
+**Alternativas.**
+
+| Opção | Por que não |
+|---|---|
+| Trocar `LAYERED` por `NOREDIRECTIONBITMAP`, como o Wails faz na janela translúcida dele | a janela do Wails é clicável; no pop-up a troca fez o clique voltar a cair nele |
+| Chamar `Show` logo depois do `Navigate` | o contorno do Wails é ao **fim** da navegação, e foi esse o ponto medido; antes dele não testamos |
+| Desenhar sem WebView2 (GDI/Direct2D), como a referência de produto faz em Java2D | descartaria o documento do overlay e os testes dele para resolver algo que três ajustes resolveram |
+
+**Trade-offs.** Opacidade e transparência dependem de uma combinação de estilos
+que a documentação do WebView2 não promete: uma atualização do runtime pode
+mudar o resultado. A transparência **não tem teste automatizado** — o teste
+confere os estilos registrados e o controle visível, e o resto foi verificado
+olhando. Tema claro e segundo monitor não foram verificados.
 
 ## ADR-002 — whisper-server como processo filho via HTTP, em vez de cgo
 
