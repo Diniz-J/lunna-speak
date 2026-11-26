@@ -55,6 +55,17 @@ func percorrer(t *testing.T, arvore fs.FS, entrada string) []string {
 	return caminhos
 }
 
+// O Wails abre "." antes de procurar o index.html, e recusa subir se falhar.
+func TestJanelaPrincipalAbreARaiz(t *testing.T) {
+	f, err := frontend.JanelaPrincipal().Open(".")
+	if err != nil {
+		t.Fatalf("Open(\".\"): %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Os testes de interface servem a pasta frontend/ direto do DISCO, entao um
 // arquivo esquecido no go:embed passa por todos eles e so falta no app de
 // verdade. Foi o que aconteceu com shared/icons.js.
@@ -69,11 +80,12 @@ func TestTudoQueAsPaginasPedemEstaEmbutido(t *testing.T) {
 		quer    []string
 	}{
 		{
+			// O Wails abre "/" e usa como raiz a pasta onde acha index.html.
 			nome:    "janela principal",
-			arvore:  frontend.Assets,
-			entrada: "/main/index.html",
+			arvore:  frontend.JanelaPrincipal(),
+			entrada: "/index.html",
 			quer: []string{
-				"/main/index.html", "/main/main.css", "/main/main.js",
+				"/index.html", "/main.css", "/main.js",
 				"/shared/base.css", "/shared/bridge.js", "/shared/icons.js",
 			},
 		},
