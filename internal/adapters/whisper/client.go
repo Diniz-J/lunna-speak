@@ -336,7 +336,10 @@ func parseResponse(raw []byte, modelID string) (ports.TranscribeResult, error) {
 			"resposta do motor ilegivel", err)
 	}
 	tr := domain.Transcript{
-		Text:     strings.TrimSpace(r.Text),
+		// O motor poe "\n" depois de cada segmento; colado assim, o ditado sai
+		// picado em paragrafos. So se remove a quebra: o espaco entre palavras
+		// ja vem no comeco do segmento seguinte.
+		Text:     strings.TrimSpace(strings.ReplaceAll(r.Text, "\n", "")),
 		Language: r.Language,
 	}
 	for _, s := range r.Segments {
