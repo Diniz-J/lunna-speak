@@ -159,8 +159,12 @@ func (p *ponte) aoIniciar(ctxWails context.Context) {
 		Position:  cfg.UI.Overlay.Position,
 		Opacity:   cfg.UI.Overlay.Opacity,
 		HideDelay: time.Duration(cfg.UI.Overlay.HideDelayMillis) * time.Millisecond,
-		DataPath:  filepath.Join(p.app.DataDir, "webview2"),
-		UI:        aparenciaDe(cfg),
+		// Pasta PROPRIA, e nao a da janela principal. O WebView2 recusa dois
+		// ambientes com opcoes diferentes sobre a mesma pasta (0x8007139F), e o
+		// Wails cria o dele com argumentos que o pop-up nao passa. Essa recusa
+		// derruba o processo inteiro (ADR-013).
+		DataPath: filepath.Join(p.app.DataDir, "webview2-popup"),
+		UI:       aparenciaDe(cfg),
 		OnError: func(err error) {
 			p.app.Logger.Warn("pop-up do ditado", slog.Any("erro", err))
 		},
