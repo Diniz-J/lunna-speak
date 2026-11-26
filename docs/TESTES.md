@@ -1101,6 +1101,34 @@ repositório inteiro — a falha não é de formatação, é de fim de linha.
 Ordem deliberada do mais rápido para o mais lento, para falhar cedo.
 `concurrency` cancela execuções anteriores do mesmo ref.
 
+#### A versão do Go é um pino de segurança, e nada no CI o verifica
+
+`go.mod` fixa uma versão **de patch**, não `1.26`: todos os cinco jobs usam
+`go-version-file: go.mod`, então essa linha é o único lugar onde a versão do
+Go do projeto é decidida — e subir o patch ali atualiza o CI inteiro.
+
+Isso importa porque a biblioteca padrão recebe correções de segurança nos
+patches. Numa varredura com [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck),
+o `go 1.26.0` dava **48 vulnerabilidades, todas da stdlib** e nenhuma em
+dependência, das quais **29 alcançáveis** pelo código:
+
+| vulnerabilidade | por onde o código chega nela |
+|---|---|
+| `net/url`, parsing de IPv6 | `config.Config.Validate` chama `url.Parse` |
+| `crypto/x509` (três) | `overlay.StartAssetServer` → `http.Server.Serve` |
+| `net/url` | `whisper.Client.Health` → `http.Client.Do` |
+
+Com `go 1.26.11`: `No vulnerabilities found`.
+
+**O CI não roda `govulncheck`**, e por isso as 48 ficaram ali sem ninguém
+notar até alguém rodar à mão. Um job novo fecharia isso — é a versão durável
+da correção, e está proposto, não feito. Enquanto não existir, a verificação é
+manual:
+
+```bash
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
 **Por que não há cobertura mínima como gate.** Boa parte do código é adaptador
 de plataforma, que não roda no CI; uma meta de porcentagem premiaria testar
 getters e penalizaria o código de borda, que é honestamente verificado à mão.
