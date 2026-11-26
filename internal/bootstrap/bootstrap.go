@@ -295,15 +295,7 @@ func (a *App) Close() error {
 // RegisterHotkeys registra os atalhos configurados. Conflito nao e fatal: o
 // app sobe e a UI avisa, para que o usuario escolha outra combinacao.
 func (a *App) RegisterHotkeys(ctx context.Context) error {
-	cfg := a.Store.Current()
-	bindings := []ports.Binding{{Action: ports.ActionDictate, Combo: cfg.Hotkeys.Dictate}}
-	if cfg.Hotkeys.Cancel != "" {
-		bindings = append(bindings, ports.Binding{Action: ports.ActionCancel, Combo: cfg.Hotkeys.Cancel})
-	}
-	if cfg.Hotkeys.TogglePromptMode != "" {
-		bindings = append(bindings, ports.Binding{
-			Action: ports.ActionTogglePromptMode, Combo: cfg.Hotkeys.TogglePromptMode})
-	}
+	bindings := app.HotkeyBindings(a.Store.Current().Hotkeys)
 	var firstErr error
 	for _, b := range bindings {
 		if err := a.Hotkeys.Register(ctx, b); err != nil {

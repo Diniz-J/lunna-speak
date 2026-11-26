@@ -339,8 +339,8 @@ render.home = async () => {
         disabled: !atalho,
         onclick: async () => {
           try {
-            await call.testHotkey(atalho);
-            avisar('o atalho está livre e funciona', 'ok');
+            const ativo = await call.testHotkey(atalho);
+            avisar(ativo ? 'o atalho já está ativo no app' : 'o atalho está livre', 'ok');
           } catch (err) {
             avisar(mensagemDeErro(err), 'erro');
           }
@@ -597,8 +597,8 @@ render.settings = async () => {
             const combo = controle.value.trim();
             if (!combo) { avisar('informe um atalho antes de testar', 'erro'); return; }
             try {
-              await call.testHotkey(combo);
-              avisar(`${combo} está livre`, 'ok');
+              const ativo = await call.testHotkey(combo);
+              avisar(ativo ? `${combo} já está ativo no app` : `${combo} está livre`, 'ok');
             } catch (err) {
               avisar(mensagemDeErro(err), 'erro');
             }

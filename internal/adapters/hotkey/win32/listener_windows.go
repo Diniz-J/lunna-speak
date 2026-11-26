@@ -224,6 +224,15 @@ func (l *Listener) atender(req registerRequest, registros map[ports.HotkeyAction
 		return err
 	}
 
+	// Combo de outra acao nossa: recusado antes de chegar ao Windows, que
+	// responderia como se fosse "outro programa".
+	for outra, r := range registros {
+		if outra != acao && r.combo.Modifiers == combo.Modifiers && r.combo.VK == combo.VK {
+			return domain.Wrap("win32.Register",
+				"o atalho "+combo.Raw+" ja e usado por outra acao do app", domain.ErrHotkeyOwn)
+		}
+	}
+
 	// Re-registrar a mesma acao substitui: e o que acontece quando o usuario
 	// troca o atalho nas configuracoes. O antigo sai primeiro, senao o novo
 	// poderia falhar por conflito com ele mesmo.

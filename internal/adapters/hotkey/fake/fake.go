@@ -17,7 +17,9 @@ type Listener struct {
 	bindings map[ports.HotkeyAction]string
 	// ConflictOn faz Register falhar para esta acao, simulando atalho ja tomado.
 	ConflictOn ports.HotkeyAction
-	closed     bool
+	// Taken lista combos que "outro programa" ja tem.
+	Taken  map[string]bool
+	closed bool
 }
 
 var _ ports.HotkeyListener = (*Listener)(nil)
@@ -37,8 +39,25 @@ func (l *Listener) Register(_ context.Context, b ports.Binding) error {
 	if b.Action == l.ConflictOn {
 		return domain.Wrap("fake.Register", "atalho ja em uso", domain.ErrHotkeyConflict)
 	}
+	for acao, combo := range l.bindings {
+		if acao != b.Action && combo == b.Combo {
+			return domain.Wrap("fake.Register", "atalho de outra acao", domain.ErrHotkeyOwn)
+		}
+	}
+	if l.Taken[b.Combo] {
+		// Como no adaptador real, a tentativa ja removeu o atalho anterior.
+		delete(l.bindings, b.Action)
+		return domain.Wrap("fake.Register", "atalho ja em uso", domain.ErrHotkeyConflict)
+	}
 	l.bindings[b.Action] = b.Combo
 	return nil
+}
+
+// Combo devolve o atalho registrado para a acao, ou vazio.
+func (l *Listener) Combo(a ports.HotkeyAction) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.bindings[a]
 }
 
 // Unregister implementa ports.HotkeyListener.

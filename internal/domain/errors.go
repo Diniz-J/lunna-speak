@@ -33,6 +33,7 @@ var (
 
 	// Integracao com o sistema
 	ErrHotkeyConflict  = errors.New("atalho global ja registrado por outro processo")
+	ErrHotkeyOwn       = errors.New("atalho ja usado pelo proprio app")
 	ErrClipboardLocked = errors.New("clipboard bloqueado por outro processo")
 	ErrNoFocusTarget   = errors.New("nenhuma janela em foco para receber o texto")
 

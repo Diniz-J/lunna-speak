@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -390,8 +391,12 @@ func TestSetConfigNaoReiniciaOMotorSemNecessidade(t *testing.T) {
 
 func TestTestHotkeyAceitaComboLivre(t *testing.T) {
 	c := montarServico(t)
-	if err := c.svc.TestHotkey("ctrl+alt+shift+f9"); err != nil {
+	ativo, err := c.svc.TestHotkey("ctrl+alt+shift+f9")
+	if err != nil {
 		t.Fatalf("TestHotkey: %v", err)
+	}
+	if ativo {
+		t.Error("um combo livre nao esta ativo no app")
 	}
 }
 
@@ -400,7 +405,7 @@ func TestTestHotkeyRelataConflito(t *testing.T) {
 	c := montarServico(t)
 	c.atalhos.ConflictOn = "__teste_de_atalho"
 
-	err := c.svc.TestHotkey("ctrl+alt+space")
+	_, err := c.svc.TestHotkey("ctrl+alt+space")
 	if !errors.Is(err, domain.ErrHotkeyConflict) {
 		t.Fatalf("quer ErrHotkeyConflict, got %v", err)
 	}
@@ -409,7 +414,7 @@ func TestTestHotkeyRelataConflito(t *testing.T) {
 // Combo impossível falha na validação, sem chegar ao adaptador.
 func TestTestHotkeyRecusaComboInvalido(t *testing.T) {
 	c := montarServico(t)
-	if err := c.svc.TestHotkey("space"); !errors.Is(err, domain.ErrInvalidConfig) {
+	if _, err := c.svc.TestHotkey("space"); !errors.Is(err, domain.ErrInvalidConfig) {
 		t.Fatalf("quer ErrInvalidConfig, got %v", err)
 	}
 }
@@ -419,9 +424,146 @@ func TestTestHotkeyRecusaComboInvalido(t *testing.T) {
 func TestTestHotkeyLiberaOComboDepois(t *testing.T) {
 	c := montarServico(t)
 	for i := 1; i <= 3; i++ {
-		if err := c.svc.TestHotkey("ctrl+alt+shift+f8"); err != nil {
+		if _, err := c.svc.TestHotkey("ctrl+alt+shift+f8"); err != nil {
 			t.Fatalf("tentativa %d: %v", i, err)
 		}
+	}
+}
+
+// O atalho que o app ja segura nao e conflito: o Windows o recusaria, e a
+// tela diria que "outro programa" o tem.
+func TestTestHotkeyReconheceOAtalhoDoProprioApp(t *testing.T) {
+	c := montarServico(t)
+	ativos := comAtalhosAtivos(t, c)
+
+	ativo, err := c.svc.TestHotkey(ativos.Dictate)
+	if err != nil {
+		t.Fatalf("TestHotkey: %v", err)
+	}
+	if !ativo {
+		t.Error("quer ativo=true para o atalho do proprio app")
+	}
+	if got := c.atalhos.Combo(ports.ActionDictate); got != ativos.Dictate {
+		t.Errorf("o teste mexeu no atalho de ditado: %q", got)
+	}
+}
+
+// --- SetConfig e os atalhos ---
+
+// comAtalhosAtivos registra os atalhos da config, como o app faz ao subir.
+func comAtalhosAtivos(t *testing.T, c *cenario) config.Hotkeys {
+	t.Helper()
+	hk := c.store.Current().Hotkeys
+	for _, b := range app.HotkeyBindings(hk) {
+		if err := c.atalhos.Register(context.Background(), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hk
+}
+
+func patchDeAtalhos(valores map[string]any) map[string]any {
+	return map[string]any{"hotkeys": valores}
+}
+
+func TestSetConfigAplicaOAtalhoNaHora(t *testing.T) {
+	c := montarServico(t)
+	antes := comAtalhosAtivos(t, c)
+
+	if err := c.svc.SetConfig(patchDeAtalhos(map[string]any{"dictate": "ctrl+shift+d"})); err != nil {
+		t.Fatalf("SetConfig: %v", err)
+	}
+	if got := c.atalhos.Combo(ports.ActionDictate); got != "ctrl+shift+d" {
+		t.Errorf("atalho ativo = %q", got)
+	}
+	if got := c.atalhos.Combo(ports.ActionCancel); got != antes.Cancel {
+		t.Errorf("o cancelar mudou: %q", got)
+	}
+}
+
+func TestSetConfigAtalhoOcupadoMantemOAntigo(t *testing.T) {
+	c := montarServico(t)
+	antes := comAtalhosAtivos(t, c)
+	c.atalhos.Taken = map[string]bool{"ctrl+shift+x": true}
+
+	// O ditado e aceito e o cancelar falha: os dois tem de voltar.
+	err := c.svc.SetConfig(patchDeAtalhos(map[string]any{
+		"dictate": "ctrl+shift+d", "cancel": "ctrl+shift+x",
+	}))
+	if !errors.Is(err, domain.ErrHotkeyConflict) {
+		t.Fatalf("quer ErrHotkeyConflict, got %v", err)
+	}
+	if got := c.atalhos.Combo(ports.ActionDictate); got != antes.Dictate {
+		t.Errorf("ditado ativo = %q, quer %q", got, antes.Dictate)
+	}
+	if got := c.atalhos.Combo(ports.ActionCancel); got != antes.Cancel {
+		t.Errorf("cancelar ativo = %q, quer %q", got, antes.Cancel)
+	}
+	if got := c.store.Current().Hotkeys; got != antes {
+		t.Errorf("a config foi salva com o atalho recusado: %+v", got)
+	}
+}
+
+func TestSetConfigTrocaOsDoisAtalhosEntreSi(t *testing.T) {
+	c := montarServico(t)
+	antes := comAtalhosAtivos(t, c)
+
+	err := c.svc.SetConfig(patchDeAtalhos(map[string]any{
+		"dictate": antes.Cancel, "cancel": antes.Dictate,
+	}))
+	if err != nil {
+		t.Fatalf("SetConfig: %v", err)
+	}
+	if c.atalhos.Combo(ports.ActionDictate) != antes.Cancel ||
+		c.atalhos.Combo(ports.ActionCancel) != antes.Dictate {
+		t.Errorf("troca nao aplicada: %q / %q",
+			c.atalhos.Combo(ports.ActionDictate), c.atalhos.Combo(ports.ActionCancel))
+	}
+}
+
+func TestSetConfigAtalhoVazioDesativa(t *testing.T) {
+	c := montarServico(t)
+	comAtalhosAtivos(t, c)
+
+	if err := c.svc.SetConfig(patchDeAtalhos(map[string]any{"cancel": ""})); err != nil {
+		t.Fatalf("SetConfig: %v", err)
+	}
+	if got := c.atalhos.Combo(ports.ActionCancel); got != "" {
+		t.Errorf("cancelar continua ativo: %q", got)
+	}
+}
+
+// Quem nao mexeu no atalho nao pode ser barrado por ele.
+func TestSetConfigSemMudarAtalhoNaoORegistraDeNovo(t *testing.T) {
+	c := montarServico(t)
+	antes := comAtalhosAtivos(t, c)
+	c.atalhos.Taken = map[string]bool{antes.Dictate: true, antes.Cancel: true}
+
+	if err := c.svc.SetConfig(map[string]any{"ui": map[string]any{"theme": "light"}}); err != nil {
+		t.Fatalf("SetConfig: %v", err)
+	}
+	if got := c.atalhos.Combo(ports.ActionDictate); got != antes.Dictate {
+		t.Errorf("ditado ativo = %q", got)
+	}
+}
+
+func TestSetConfigFalhaAoGravarDevolveOAtalhoAntigo(t *testing.T) {
+	c := montarServico(t)
+	antes := comAtalhosAtivos(t, c)
+	// Um arquivo no lugar do diretorio de dados faz o Save falhar.
+	dir := filepath.Dir(c.store.Path())
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.svc.SetConfig(patchDeAtalhos(map[string]any{"dictate": "ctrl+shift+d"})); err == nil {
+		t.Fatal("o Save deveria falhar")
+	}
+	if got := c.atalhos.Combo(ports.ActionDictate); got != antes.Dictate {
+		t.Errorf("ditado ativo = %q, quer %q", got, antes.Dictate)
 	}
 }
 

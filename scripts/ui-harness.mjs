@@ -158,7 +158,7 @@ window.go = { app: { Service: {
   ListDevices: () => { registrar('ListDevices', []); return Promise.resolve(window.__estado.dispositivos); },
   TestHotkey: (combo) => { registrar('TestHotkey', [combo]);
     const f = talvezFalhar('TestHotkey'); if (f) return f;
-    return Promise.resolve(); },
+    return Promise.resolve(window.__estado.atalhoAtivo === combo); },
 
   ListModels: () => { registrar('ListModels', []); return Promise.resolve(window.__estado.modelos); },
   DownloadModel: (id) => { registrar('DownloadModel', [id]); return Promise.resolve(); },

@@ -160,7 +160,8 @@ type API interface {
 	SetConfig(patch map[string]any) error
 	ListDevices() ([]DeviceDTO, error)
 	// TestHotkey tenta registrar um combo temporariamente e devolve conflito.
-	TestHotkey(combo string) error
+	// `ativo` indica que o combo ja e um atalho do proprio app.
+	TestHotkey(combo string) (ativo bool, err error)
 
 	// --- modelos ---
 	ListModels() ([]ModelDTO, error)
