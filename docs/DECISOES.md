@@ -1146,6 +1146,20 @@ quem chama pedir `Resize()`.
   "Empacotar instalador" falha de forma barulhenta, no release, e a saída é
   apagar a linha `SetupIconFile`.
 
+### Correção: o manifest entrou como XML inválido
+
+Três comentários do manifest tinham `--`, que o XML proíbe dentro de
+comentário. O build não avisa, e o Windows recusa iniciar o processo
+("configuração lado a lado incorreta", evento `SideBySide` no log do sistema):
+o executável saído deste ADR **não abria**. O CI compila o `.exe` e não o
+executa. `assets/windows/manifest_test.go` agora reprova XML inválido e `.syso`
+defasado em relação ao fonte.
+
+Com a tag `malgo`, o linker do MinGW junta o manifest padrão dele ao nosso e
+avisa `.rsrc merge failure: multiple non-default manifests`. O app abre mesmo
+assim, e o processo em execução se declarou ciente de DPI por monitor. O aviso
+fica sem tratamento.
+
 
 ---
 
