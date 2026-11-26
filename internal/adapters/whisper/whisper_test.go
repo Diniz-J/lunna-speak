@@ -94,6 +94,22 @@ func TestParseResponseMontaTextoDosSegmentos(t *testing.T) {
 	}
 }
 
+// O whisper-server escreve cada segmento seguido de "\n" no campo `text`. Sem
+// remover, o ditado e colado com um paragrafo a cada poucas palavras. O espaco
+// entre palavras ja vem no comeco do segmento, e um segmento pode comecar no
+// meio de uma palavra: nao se acrescenta nada no lugar da quebra.
+func TestParseResponseDevolveTextoContinuo(t *testing.T) {
+	raw := []byte(`{"text":" conferir os\n logs do deplo\nyment que reinicia\n","language":"pt",
+	  "segments":[{"text":" conferir os"},{"text":" logs do deplo"},{"text":"yment que reinicia"}]}`)
+	res, err := parseResponse(raw, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if quer := "conferir os logs do deployment que reinicia"; res.Transcript.Text != quer {
+		t.Errorf("text = %q, quer %q", res.Transcript.Text, quer)
+	}
+}
+
 func TestParseResponseJSONInvalido(t *testing.T) {
 	if _, err := parseResponse([]byte("nao e json"), "m"); err == nil {
 		t.Fatal("deveria falhar")
