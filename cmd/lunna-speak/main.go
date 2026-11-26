@@ -6,10 +6,11 @@
 // `go build ./...` funcionando sem o toolchain do Wails (ver
 // docs/DECISOES.md, ADR-001).
 //
-// A UI entra em main_wails.go, atras da tag de build `wails`:
+// A UI entra em main_wails.go, atras da tag de build `wails`. As tags
+// `desktop,production` sao exigencia do proprio Wails (ADR-013):
 //
-//	go build -tags wails ./cmd/lunna-speak   # app com janela
-//	go build ./cmd/lunna-speak               # nucleo headless
+//	go build -tags desktop,production,wails ./cmd/lunna-speak   # app com janela
+//	go build ./cmd/lunna-speak                                  # nucleo headless
 package main
 
 import (

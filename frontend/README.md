@@ -92,9 +92,9 @@ os testes verificam, e a revisão visual deixaria de valer como revisão.
 ## Desenvolvimento
 
 ```bash
-wails dev -tags wails
+go build -tags desktop,production,wails ./cmd/lunna-speak
 ```
 
-O `wails dev` serve esta pasta com hot reload. Sem o Wails instalado, o núcleo
-roda headless (`go run ./cmd/lunna-speak`) e os eventos saem no log em nível
-debug.
+Não há `wails.json` no repositório, então o CLI do Wails (`wails dev`) não é
+usado: mudou um arquivo daqui, recompile. Sem a tag `wails`, o núcleo roda
+headless (`go run ./cmd/lunna-speak`) e os eventos saem no log em nível debug.
