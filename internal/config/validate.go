@@ -134,6 +134,14 @@ func (c Config) Validate() error {
 	if c.Whisper.BeamSize < 0 || c.Whisper.BeamSize > 16 {
 		add("whisper.beamSize", "esperado 0..16 (0 = greedy)")
 	}
+	// O teto e o n_audio_ctx do modelo: o whisper.cpp recusa valor maior e
+	// registra ERROR (whisper.cpp, whisper_full_with_state). Nao ha piso alem
+	// de zero -- so o limite de cima e validado la, e um valor pequeno demais
+	// corta a cauda do audio em silencio, que e exatamente por que o padrao e
+	// calculado e nao fixo.
+	if c.Whisper.AudioContext < 0 || c.Whisper.AudioContext > 1500 {
+		add("whisper.audioContext", "esperado 0..1500 (0 = calculado pela duracao, 1500 = contexto cheio)")
+	}
 	if c.Whisper.StartupTimeoutMillis < 1000 {
 		add("whisper.startupTimeoutMs", "esperado >= 1000")
 	}
