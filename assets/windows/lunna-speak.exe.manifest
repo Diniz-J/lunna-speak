@@ -5,7 +5,7 @@
   POR QUE ELE EXISTE. O app com janela sai por `go build` puro (ADR-013), e
   quem injetava o manifest era o `wails build`, que o projeto deixou de usar.
   Sem este arquivo o executavel ficava sem manifest nenhum: o Wails nao chama
-  SetProcessDpiAwareness em lugar algum -- ele DEPENDE do manifest para isso.
+  SetProcessDpiAwareness em lugar algum: ele DEPENDE do manifest para isso.
   Ver ADR-015.
 
   Entra no .syso junto do icone, pelo goversioninfo.
@@ -33,7 +33,7 @@
     <asmv3:windowsSettings>
       <!--
         Consciencia de DPI. Sem isto o processo e DPI-unaware e o Windows
-        ESTICA o bitmap da janela em qualquer tela acima de 100% de escala --
+        ESTICA o bitmap da janela em qualquer tela acima de 100% de escala,
         texto borrado numa tela boa, que e o cenario comum de notebook.
 
         Os dois elementos nao sao redundancia: o `dpiAware` antigo e o que
@@ -65,7 +65,7 @@
     NAO ha bloco <compatibility> com supportedOS, e isso foi conferido, nao
     suposto: o Wails descobre a versao do Windows LENDO O REGISTRO
     (internal/system/operatingsystem/version_windows.go), nao GetVersionEx.
-    Entao a lista de GUIDs nao mudaria nada aqui -- seria so mais uma lista
+    Entao a lista de GUIDs nao mudaria nada aqui; seria so mais uma lista
     para envelhecer.
 
     NAO ha activeCodePage=UTF-8 pelo mesmo criterio: ela mudaria a pagina de
