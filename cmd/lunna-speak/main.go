@@ -15,12 +15,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/Diniz-J/lunna-speak/internal/adapters/instancia"
 	"github.com/Diniz-J/lunna-speak/internal/bootstrap"
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 )
@@ -57,6 +59,18 @@ func run() error {
 		return nil
 	}
 
+	// ANTES do bootstrap, que sobe o motor: a segunda abertura tem de sair sem
+	// carregar o modelo. `Local\` limita a trava a sessao do usuario.
+	trava, err := instancia.Adquirir(`Local\lunna-speak`)
+	if errors.Is(err, instancia.ErrJaAberta) {
+		fmt.Fprintf(os.Stderr, "lunna-speak: %v\n", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = trava.Fechar() }()
+
 	// SIGINT/SIGTERM derrubam o contexto; tudo o que bloqueia observa ctx.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -72,5 +86,5 @@ func run() error {
 
 	// runApp tem duas implementacoes, escolhidas pela tag `wails`:
 	// headless.go (sem janela) e main_wails.go (com janela).
-	return runApp(ctx, a)
+	return runApp(ctx, a, trava.Chamados())
 }
