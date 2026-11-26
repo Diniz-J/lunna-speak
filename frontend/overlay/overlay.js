@@ -104,7 +104,7 @@ const ROTULO_PILL = {
 
 /** Frase grande, que vira a transcrição assim que ela chega. */
 const FRASE = {
-  idle: 'Fale...',
+  idle: 'Pronto',
   recording: 'Ouvindo...',
   transcribing: 'Transcrevendo...',
   injecting: 'Colando...',

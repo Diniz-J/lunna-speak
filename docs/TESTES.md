@@ -318,8 +318,13 @@ executável de GUI do Windows:
 ```bash
 sudo apt-get install -y gcc-mingw-w64-x86-64-win32
 GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc \
-  go build -tags wails -ldflags "-s -w -H windowsgui" ./cmd/lunna-speak
+  go build -tags desktop,production,wails -ldflags "-s -w -H windowsgui" ./cmd/lunna-speak
 ```
+
+O job também procura no binário a mensagem do stub do Wails: sem
+`desktop,production` o build passa e o app só mostra uma caixa de erro. Foi
+assim que ele ficou verde enquanto produzia um executável que não abria
+([ADR-013](DECISOES.md#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend)).
 
 Sem esse job, `main_wails.go` só seria compilado por quem rodasse o build de
 release num Windows — ou seja, apodreceria em silêncio: uma assinatura trocada

@@ -75,6 +75,16 @@ ativa o pai como o `EDIT` ativou. `WS_EX_TRANSPARENT` no pai não
 necessariamente protege um filho, porque o teste de acerto do filho é próprio.
 Estágios 1, 2 e 3 verdes continuam sendo condição necessária, não suficiente.
 
+> **25/11/2026 — o primeiro teste real não valeu.** O pop-up apareceu como um
+> bloco branco, e clicar nele não tirou o foco do Bloco de Notas. O controle do
+> WebView2 estava invisível, então o clique nunca teve como alcançá-lo: **isso
+> não responde o estágio 3.**
+>
+> Corrigido o desenho (ADR-001), duas medições indiretas favorecem a premissa:
+> mostrar o pop-up não mudou a janela em foco, e `WindowFromPoint` no centro
+> dele devolve a janela de baixo. **Falta o clique real** com o pop-up
+> desenhado, que é o que fecha o estágio.
+
 ### R-02 — UIPI: nada funciona contra janelas elevadas
 
 **Impacto: alto.** Um processo não elevado não recebe atalhos globais nem

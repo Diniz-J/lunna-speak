@@ -4,12 +4,15 @@ package overlay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
+	"golang.org/x/sys/windows"
 
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 )
@@ -37,6 +40,14 @@ func (o *Overlay) run(ctx context.Context) error {
 		return nil
 	default:
 	}
+
+	// Antes de tudo que usa COM, e antes dos outros defers: o encerramento dele
+	// tem de rodar depois de a janela ser destruida.
+	encerrarCOM, err := iniciarCOM()
+	if err != nil {
+		return domain.Wrap("overlay.Run", "nao foi possivel inicializar o COM para o pop-up", err)
+	}
+	defer encerrarCOM()
 
 	assets, err := StartAssetServer(o.opts.Assets)
 	if err != nil {
@@ -78,6 +89,21 @@ func (o *Overlay) run(ctx context.Context) error {
 	}
 }
 
+// iniciarCOM prepara o COM na thread corrente, em apartamento de thread unica,
+// que e o que o WebView2 exige. A inicializacao vale POR THREAD: a que o Wails
+// faz na janela principal nao alcanca a thread do pop-up.
+//
+// Sem isto o ambiente do WebView2 falha e o Embed fica esperando para sempre.
+func iniciarCOM() (func(), error) {
+	err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
+	// S_FALSE quer dizer "ja estava inicializado nesta thread": e sucesso, e
+	// tambem precisa do CoUninitialize correspondente.
+	if err != nil && !errors.Is(err, syscall.Errno(windows.S_FALSE)) {
+		return nil, fmt.Errorf("CoInitializeEx: %w", err)
+	}
+	return windows.CoUninitialize, nil
+}
+
 // montarWebView embute o WebView2 na janela e carrega o documento do overlay.
 func (o *Overlay) montarWebView(j *janela, assets *AssetServer) (*edge.Chromium, error) {
 	c := edge.NewChromium()
@@ -85,12 +111,33 @@ func (o *Overlay) montarWebView(j *janela, assets *AssetServer) (*edge.Chromium,
 	// %LOCALAPPDATA% sob o nome do executavel, e desinstalar deixaria lixo.
 	c.DataPath = o.opts.DataPath
 
+	// O controle nasce dentro de uma janela oculta e continua INVISIVEL quando
+	// ela aparece: o usuario ve so o fundo da janela, um bloco branco. Esconder e
+	// mostrar o controle ao fim da primeira navegacao o acorda; e o contorno que
+	// o proprio Wails aplica (MicrosoftEdge/WebView2Feedback#1077).
+	acordado := false
+	c.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		if acordado {
+			return
+		}
+		acordado = true
+		if err := c.Hide(); err != nil {
+			o.erro(domain.Wrap("overlay.webview", "nao foi possivel esconder o controle do pop-up", err))
+		}
+		if err := c.Show(); err != nil {
+			o.erro(domain.Wrap("overlay.webview", "nao foi possivel mostrar o controle do pop-up", err))
+		}
+	}
+
 	if !c.Embed(j.hwnd) {
 		return nil, domain.Wrap("overlay.webview",
 			"o WebView2 Runtime nao esta instalado ou nao pode ser carregado; o pop-up nao vai aparecer",
 			domain.ErrUnsupportedPlatform)
 	}
 	c.Resize()
+	// Fundo do controle transparente: o `background: transparent` do CSS so vale
+	// ate aqui, e sem isto a margem em volta do cartao sai opaca.
+	c.SetBackgroundColour(0, 0, 0, 0)
 
 	// O shim ANTES de qualquer script da pagina: o bridge.js le
 	// globalThis.runtime no instante em que assina um evento.
