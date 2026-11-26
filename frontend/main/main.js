@@ -625,8 +625,9 @@ render.settings = async () => {
   }
 
   form.append(el('div', { class: 'acoes-form' },
-    el('button', { type: 'submit', id: 'settings-save', text: 'Salvar' }),
-    el('button', { type: 'button', class: 'link', text: 'Descartar', onclick: () => render.settings() }),
+    el('button', { class: 'btn primario', type: 'submit', id: 'settings-save' },
+      icone('check'), 'Salvar'),
+    el('button', { class: 'btn', type: 'button', text: 'Descartar', onclick: () => render.settings() }),
   ));
 
   form.addEventListener('submit', async (ev) => {
