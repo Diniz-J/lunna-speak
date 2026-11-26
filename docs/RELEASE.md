@@ -1,7 +1,7 @@
 # Plano de release
 
 Alvo: um `.exe` de instalação que funcione em Windows 10/11 x64, sem pedir
-administrador e sem exigir nada pré-instalado além do WebView2.
+administrador. Exige na máquina o WebView2 e o runtime do Visual C++ (x64).
 
 ## 1. Artefatos
 
@@ -44,6 +44,11 @@ variante certa sob demanda.
   (roda em ARM64 por emulação).
 - **Checagem de WebView2** em `InitializeSetup`: se não houver, avisa antes de
   instalar. Sem isso, a primeira abertura seria uma janela branca sem explicação.
+- **Checagem do runtime do Visual C++**: o `whisper-server` importa
+  `VCRUNTIME140`, `VCRUNTIME140_1`, `MSVCP140` e `VCOMP140`, que não vão no
+  pacote. O instalador **só avisa** e indica o download. Embutir o runtime
+  aumentaria o instalador e obrigaria a manter a versão dele.
+- `AppMutex` — instalar por cima ou desinstalar pede para fechar o app antes.
 - **Desinstalar remove binários e logs, mas preserva configuração, histórico e
   modelos.** Desinstalar não é o mesmo que querer perder o dicionário de termos
   e 1,5 GB de download. O README documenta como apagar tudo.
@@ -134,7 +139,8 @@ por tag `v*` (ou manualmente).
 ```
 tag v1.2.3
   → testes
-  → scripts/build.ps1 -Version 1.2.3   (ldflags com versão e commit)
+  → scripts/build.ps1 -Wails -Malgo -Version 1.2.3   (janela e microfone)
+  → conferência do executável (tags, DLLs, `-version`)
   → scripts/fetch-whisper-server.ps1 -Variant cpu   (v1.9.2, hash conferido)
   → scripts/package.ps1                (ISCC → dist/installer)
   → SHA256SUMS.txt

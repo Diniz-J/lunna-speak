@@ -89,7 +89,11 @@ if ($sysoVersionado) {
 }
 
 # -H windowsgui evita o console preto no app; o lunnactl mantem console.
+# $ErrorActionPreference nao para o script quando um executavel falha: sem esta
+# checagem o release seguiria empacotando um binario velho ou ausente.
 go build @tagArg -ldflags "$ldflags -H windowsgui" -o 'dist\lunna-speak.exe' ./cmd/lunna-speak
+if ($LASTEXITCODE -ne 0) { throw "a compilacao do lunna-speak falhou ($LASTEXITCODE)" }
 go build @tagArg -ldflags $ldflags -o 'dist\lunnactl.exe' ./cmd/lunnactl
+if ($LASTEXITCODE -ne 0) { throw "a compilacao do lunnactl falhou ($LASTEXITCODE)" }
 
 Write-Host 'binarios em dist\' -ForegroundColor Green

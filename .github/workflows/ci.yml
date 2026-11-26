@@ -220,6 +220,10 @@ jobs:
       - name: go build -tags desktop,production,wails (como no build.ps1)
         run: go build -tags desktop,production,wails -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak.exe ./cmd/lunna-speak
 
+      # A combinacao que o release distribui: janela e microfone juntos.
+      - name: go build -tags desktop,production,wails,malgo (como no release)
+        run: go build -tags desktop,production,wails,malgo -ldflags "-s -w -H windowsgui" -o /tmp/lunna-speak-release.exe ./cmd/lunna-speak
+
       # Sem `desktop,production` o build TAMBEM passa: o Wails compila no lugar
       # do app um stub que so mostra uma caixa de erro. A unica forma de pegar
       # isso sem abrir a janela e procurar a mensagem no binario (ADR-013).
