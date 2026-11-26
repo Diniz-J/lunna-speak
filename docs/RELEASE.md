@@ -49,6 +49,36 @@ variante certa sob demanda.
   e 1,5 GB de download. O README documenta como apagar tudo.
 - Tarefas opcionais, **desmarcadas** por padrão: atalho na área de trabalho e
   iniciar com o Windows.
+- `SetupIconFile` — o instalador usa a marca do app, não o ícone padrão do
+  Inno. **Não verificado fora do Windows:** o `.ico` guarda as imagens em PNG
+  e não foi possível confirmar que o ISCC aceita entradas PNG-comprimidas. Se
+  recusar, o passo falha no release e a saída é apagar a linha
+  ([ADR-015](DECISOES.md#adr-015--ícone-manifest-e-metadados-num-syso-commitado)).
+
+### Recursos do executável
+
+O `.exe` carrega ícone, manifest e metadados de versão, vindos de
+`cmd/lunna-speak/resource_windows_amd64.syso`, que é **commitado**. O
+`build.ps1` o regera com a versão real **somente quando `-Version` vem
+explícito** — o que o `release.yml` sempre faz. Então:
+
+| build | metadados |
+|---|---|
+| `scripts\build.ps1` (dia a dia) | `0.0.0.0`, e a árvore fica limpa |
+| `scripts\build.ps1 -Version 1.2.3` (release) | `1.2.3.0`, e o `.syso` aparece modificado |
+
+Ver o arquivo modificado depois de um release **é esperado**; no CI ele é
+descartado com o container. Regerar à mão:
+
+```bash
+node scripts/make-icon.mjs
+go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 \
+  -64 -o cmd/lunna-speak/resource_windows_amd64.syso assets/windows/versioninfo.json
+```
+
+O manifest não é enfeite: sem ele o processo é DPI-unaware e o Windows estica
+a janela em telas acima de 100% de escala. Ver
+[ADR-015](DECISOES.md#adr-015--ícone-manifest-e-metadados-num-syso-commitado).
 
 ## 3. SmartScreen: o problema e o que dá para fazer
 

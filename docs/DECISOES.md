@@ -14,7 +14,12 @@ um gatilho de revisão — a condição que faria valer a pena reabrir a discuss
 | [007](#adr-007--configuração-em-json-com-overrides-de-ambiente) | Config em JSON + `LUNNA_*` | aceita |
 | [008](#adr-008--push-to-talk-por-polling-e-não-por-hook-de-teclado) | Release do push-to-talk por polling | aceita |
 | [009](#adr-009--build-tags-em-vez-de-mocks-para-o-código-de-plataforma) | Build tags para código de plataforma | aceita |
+| [010](#adr-010--identidade-visual-própria-em-tokens-css-sem-framework-nem-fonte-embutida) | Identidade visual própria, em tokens CSS | aceita |
+| [011](#adr-011--o-motor-fixo-na-v192-achatado-em-engine-ao-lado-do-executável) | Motor fixo na v1.9.2, achatado em `engine\` | aceita |
+| [012](#adr-012--anotação-de-evento-sonoro-sai-pela-estrutura-e-o---suppress-nst-fica-de-fora) | Anotação de evento sonoro sai pela estrutura | aceita |
 | [013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend) | App com janela por `go build`; raiz dos assets em `frontend` | aceita |
+| [014](#adr-014--o-encoder-vai-do-tamanho-do-áudio-e-threads-é-do-processo) | Encoder do tamanho do áudio; `threads` é do processo | aceita |
+| [015](#adr-015--ícone-manifest-e-metadados-num-syso-commitado) | Ícone, manifest e metadados num `.syso` commitado | aceita |
 
 ---
 
@@ -576,7 +581,7 @@ mutuamente exclusivos.
 Ou seja, a linha que existia para deixar a barra discreta era exatamente o que
 impedia tirar as setas dela. Ela saiu, e o controle passou todo para os
 pseudo-elementos. Não há ramo para Firefox porque não há Firefox: o app é só
-WebView2 ([ADR-001](#adr-001--windows-primeiro-wails--whispercpp-local)).
+WebView2 ([ADR-001](#adr-001--wails-para-a-ui-e-janela-win32-própria-para-o-pop-up)).
 
 **O que se perde, e é deliberado.** A barra customizada do Chromium não é
 sobreposta: ela não se auto-oculta como a Fluent do Windows 11 e reserva os
@@ -1001,3 +1006,114 @@ ditado só é transcrito depois que a tecla é solta. Cortar nas pausas e
 transcrever durante a fala é a camada seguinte, e é a que o Arara usa para pôr
 a fala na tela ~2 s depois de dita (contra ~8,5 s sem isso). Fica para outra
 decisão.
+
+---
+
+## ADR-015 — Ícone, manifest e metadados num `.syso` commitado
+
+**Contexto.** O executável não tinha **nada** de recurso do Windows: sem ícone
+(a janela e a barra de tarefas mostravam o genérico), sem metadados de versão
+(a aba Detalhes das Propriedades vinha vazia) e — o que importa de verdade —
+**sem manifest**.
+
+A falta do manifest é consequência direta do [ADR-013](#adr-013--app-com-janela-por-go-build-e-a-raiz-dos-assets-montada-em-frontend).
+Trocar o `wails build` por `go build` manteve o que aquela decisão prometia: o
+app compila sem o CLI do Wails. O que passou despercebido é que o `wails build`
+também **injetava um manifest**, e o Wails depende dele: não há chamada a
+`SetProcessDpiAwareness` em lugar nenhum do framework — a consciência de DPI
+vem do manifest ou não vem. Sem ele o processo é DPI-unaware, e o Windows
+estica o bitmap da janela em qualquer tela acima de 100% de escala.
+
+É o mesmo padrão que este documento já registra em outros cinco lugares:
+**contrato cumprido nas pontas, morto no meio**. O build funcionava; o que o
+build deixava de fazer, ninguém tinha escrito.
+
+**Decisão.** Um `.syso` com os três recursos, gerado pelo
+[goversioninfo](https://github.com/josephspurrier/goversioninfo) v1.7.0 e
+**commitado** em `cmd/lunna-speak/resource_windows_amd64.syso`.
+
+### O ícone sai da marca, não de uma cópia dela
+
+`scripts/make-icon.mjs` abre o Chromium que os testes de interface já exigem,
+**importa `marca()` de `frontend/shared/icons.js`** e fotografa o resultado em
+nove tamanhos. A cor vem do token `--accent` de `shared/base.css`.
+
+Um `.ico` desenhado à parte seria uma segunda cópia da geometria, e as duas
+sairiam de sincronia no primeiro ajuste — com o agravante de que ninguém
+percebe: o ícone do executável é a última coisa que alguém olha. Assim ele não
+*pode* divergir da marca, porque ele **é** a marca.
+
+### O id do recurso: 32512, e isso não é detalhe
+
+O `winc` do Wails faz duas coisas com ícone, e só uma funciona aqui:
+
+| chamada | id | resultado |
+|---|---|---|
+| `NewIconFromResource(hInst, AppIconID)` em `window.go` | **3** | falha — não há `RT_GROUP_ICON` com esse nome |
+| `LoadIconWithResourceID(hInst, IDI_APPLICATION)` em `RegisterClass` | **32512** | é o ícone da classe da janela: barra de título, Alt+Tab, barra de tarefas |
+
+O comentário do `winc` diz que "a ferramenta de recursos atribui ao app.ico o
+id 3", o que vale para o `rsrc` invocado do jeito que ele descreve — **não**
+para o goversioninfo, cuja sequência dá id 1 ao manifest, 2 ao primeiro grupo
+de ícones e 3 em diante aos ícones individuais. O grupo nunca cai no 3.
+
+Por isso o `versioninfo.json` usa **`ApplicationIconPath`** e não `IconPath`:
+só o grupo 32512 é escrito, que é o único que alguém lê. De quebra, o recurso
+caiu de 41 KB para 22 KB, porque `IconPath` + `ApplicationIconPath` gravariam
+as nove imagens **duas vezes**.
+
+Isto foi conferido lendo a árvore de recursos do `.exe` compilado, não pelo
+que a documentação promete.
+
+### Por que o `.syso` é commitado
+
+É um binário no repositório, e isso tem custo. A alternativa — gerar no
+`build.ps1` — deixaria `go build ./cmd/lunna-speak` produzindo um executável
+sem ícone e **sem consciência de DPI**, quebrando na prática o que o ADR-013
+promete: que o app com janela sai de um `go build` puro.
+
+A versão nos metadados é o preço: o arquivo commitado diz `0.0.0.0`. O
+`build.ps1` regenera com a versão real **somente quando `-Version` vem
+explícito**, que é o caminho do release. Sem essa condição toda compilação do
+dia a dia deixaria o arquivo modificado na árvore de trabalho.
+
+Falhar ao regenerar **não** derruba o build: sem rede o `go run` não baixa a
+ferramenta, e um executável com metadados `0.0.0.0` é melhor que nenhum
+executável. Sai um aviso dizendo o que ficou para trás.
+
+### O que o manifest tem, e o que ficou de fora
+
+| | |
+|---|---|
+| `dpiAwareness permonitorv2,permonitor` + `dpiAware true/pm` | o motivo de tudo isto |
+| Common-Controls 6.0 | o Wails chama `InitCommonControlsEx`; sem a dependência vêm os controles da versão 5 |
+| `requestedExecutionLevel asInvoker` | sem elevação |
+
+Dois ficaram **deliberadamente de fora**:
+
+- **`<compatibility>` com os GUIDs de `supportedOS`.** Não compraria nada: o
+  Wails descobre a versão do Windows **lendo o registro**
+  (`internal/system/operatingsystem/version_windows.go`), não `GetVersionEx`.
+  Seria mais uma lista de GUIDs para envelhecer.
+- **`activeCodePage=UTF-8`.** Mudaria a página de código ANSI do processo
+  inteiro, inclusive para o cgo do miniaudio, e não há como verificar esse
+  efeito fora do Windows. Mudança de comportamento não entra às cegas.
+
+- **`uiAccess="true"`** seria a saída para o R-02 (a colagem não alcança
+  janelas elevadas) e exige binário assinado em diretório seguro. Sem
+  certificado, o Windows recusa iniciar o processo.
+
+### O que isto não cobre
+
+- **ARM64.** O sufixo `_windows_amd64` é o que mantém o `.syso` fora do build
+  de Linux; um Windows ARM64 compilaria sem recurso nenhum. Não é alvo hoje.
+- **`lunnactl.exe`** continua sem ícone: é um programa de console, e DPI e
+  ícone de janela não se aplicam.
+- **O `SetupIconFile` do Inno Setup não foi verificado.** O `.ico` guarda as
+  imagens em PNG (é o que todo gerador faz, e sem isso uma entrada de 256px
+  sozinha passaria de 250 KB), e não consegui confirmar na documentação nem no
+  código do Inno que o compilador aceita entradas PNG-comprimidas. A
+  documentação dele *recomenda* incluir 256×256, o que só é praticável com
+  PNG — mas isso é inferência, não verificação. Se o ISCC recusar, o passo
+  "Empacotar instalador" falha de forma barulhenta, no release, e a saída é
+  apagar a linha `SetupIconFile`.

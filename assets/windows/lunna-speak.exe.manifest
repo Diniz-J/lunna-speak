@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Manifest do lunna-speak.exe.
+
+  POR QUE ELE EXISTE. O app com janela sai por `go build` puro (ADR-013), e
+  quem injetava o manifest era o `wails build`, que o projeto deixou de usar.
+  Sem este arquivo o executavel ficava sem manifest nenhum: o Wails nao chama
+  SetProcessDpiAwareness em lugar algum -- ele DEPENDE do manifest para isso.
+  Ver ADR-015.
+
+  Entra no .syso junto do icone, pelo goversioninfo.
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1"
+          xmlns:asmv3="urn:schemas-microsoft-com:asm.v3"
+          manifestVersion="1.0">
+
+  <assemblyIdentity type="win32" name="com.lunnaspeak.app" version="1.0.0.0" processorArchitecture="*"/>
+
+  <!--
+    Common-Controls 6. O Wails chama InitCommonControlsEx (winc/app.go) e sem
+    esta dependencia recebe a versao 5 dos controles: os dialogos nativos
+    saem com a aparencia do Windows 2000 no meio de um app de 2026.
+  -->
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
+                        version="6.0.0.0" processorArchitecture="*"
+                        publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+
+  <asmv3:application>
+    <asmv3:windowsSettings>
+      <!--
+        Consciencia de DPI. Sem isto o processo e DPI-unaware e o Windows
+        ESTICA o bitmap da janela em qualquer tela acima de 100% de escala --
+        texto borrado numa tela boa, que e o cenario comum de notebook.
+
+        Os dois elementos nao sao redundancia: o `dpiAware` antigo e o que
+        versoes anteriores ao Windows 10 1607 entendem, e `permonitor` depois
+        de `permonitorv2` e a queda para quem nao tem o v2.
+      -->
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">permonitorv2,permonitor</dpiAwareness>
+    </asmv3:windowsSettings>
+  </asmv3:application>
+
+  <!--
+    asInvoker: o app roda com o token de quem o abriu, sem pedir elevacao.
+
+    uiAccess="true" seria a saida para o R-02 (UIPI: a colagem nao alcanca
+    janelas elevadas), e NAO e usada: ela exige binario assinado por
+    certificado confiavel e instalado em um diretorio seguro. Sem assinatura
+    (ver docs/RELEASE.md) o Windows simplesmente recusa iniciar o processo.
+  -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <!--
+    NAO ha bloco <compatibility> com supportedOS, e isso foi conferido, nao
+    suposto: o Wails descobre a versao do Windows LENDO O REGISTRO
+    (internal/system/operatingsystem/version_windows.go), nao GetVersionEx.
+    Entao a lista de GUIDs nao mudaria nada aqui -- seria so mais uma lista
+    para envelhecer.
+
+    NAO ha activeCodePage=UTF-8 pelo mesmo criterio: ela mudaria a pagina de
+    codigo ANSI do processo inteiro, inclusive para o cgo do miniaudio, e nao
+    ha como verificar esse efeito fora do Windows. Mudanca de comportamento
+    nao entra as cegas.
+  -->
+</assembly>
