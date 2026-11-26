@@ -4,12 +4,15 @@ package overlay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
+	"golang.org/x/sys/windows"
 
 	"github.com/Diniz-J/lunna-speak/internal/domain"
 )
@@ -37,6 +40,14 @@ func (o *Overlay) run(ctx context.Context) error {
 		return nil
 	default:
 	}
+
+	// Antes de tudo que usa COM, e antes dos outros defers: o encerramento dele
+	// tem de rodar depois de a janela ser destruida.
+	encerrarCOM, err := iniciarCOM()
+	if err != nil {
+		return domain.Wrap("overlay.Run", "nao foi possivel inicializar o COM para o pop-up", err)
+	}
+	defer encerrarCOM()
 
 	assets, err := StartAssetServer(o.opts.Assets)
 	if err != nil {
@@ -76,6 +87,21 @@ func (o *Overlay) run(ctx context.Context) error {
 
 		time.Sleep(intervaloDoLaco)
 	}
+}
+
+// iniciarCOM prepara o COM na thread corrente, em apartamento de thread unica,
+// que e o que o WebView2 exige. A inicializacao vale POR THREAD: a que o Wails
+// faz na janela principal nao alcanca a thread do pop-up.
+//
+// Sem isto o ambiente do WebView2 falha e o Embed fica esperando para sempre.
+func iniciarCOM() (func(), error) {
+	err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
+	// S_FALSE quer dizer "ja estava inicializado nesta thread": e sucesso, e
+	// tambem precisa do CoUninitialize correspondente.
+	if err != nil && !errors.Is(err, syscall.Errno(windows.S_FALSE)) {
+		return nil, fmt.Errorf("CoInitializeEx: %w", err)
+	}
+	return windows.CoUninitialize, nil
 }
 
 // montarWebView embute o WebView2 na janela e carrega o documento do overlay.
