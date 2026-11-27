@@ -298,6 +298,17 @@ body.overlay {
 .overlay-card[data-sem-onda] #waveform { display: none; }
 .overlay-card[data-sem-texto] .overlay-text { display: none; }
 
+/* A pergunta do limite aparece inteira, mesmo com o texto desligado: sem ela
+   o usuário não saberia que o app espera uma resposta. */
+.overlay-card[data-state="awaiting"] .overlay-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  font-size: var(--t-md);
+}
+
+/* Como parar, no modo alternado: menor, para caber sob a onda. */
+.overlay-card[data-state="recording"][data-com-dica] .overlay-text { font-size: var(--t-sm); }
+
 .overlay-text {
   margin: 0;
   font-size: var(--t-lg);

@@ -466,6 +466,35 @@ input:focus, select:focus {
 input::placeholder { color: var(--fg-subtle); }
 input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 
+/* Modo do atalho: as duas opções lado a lado; a ativa tem borda, fundo e selo,
+   para não depender só de cor. */
+.linha-modo { padding: 10px 0 2px; font-size: var(--t-md); }
+.opcoes-modo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.opcao-modo {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 9px;
+  align-items: center;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.opcao-modo input { margin: 0; accent-color: var(--accent); }
+.opcao-modo .nome { font-weight: 600; }
+.opcao-modo .ajuda { grid-column: 2 / -1; color: var(--fg-muted); font-size: var(--t-sm); }
+.opcao-modo .selo {
+  visibility: hidden;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+.opcao-modo:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opcao-modo:has(input:checked) .selo { visibility: visible; }
+
 /* Campo de atalho: clica-se nele e aperta-se a combinação. */
 input.captura { cursor: pointer; }
 input.captura.capturando { border-color: var(--accent); background: var(--accent-soft); }

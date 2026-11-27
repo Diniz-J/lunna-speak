@@ -6,6 +6,7 @@ func Default() Config {
 	return Config{
 		Version: Version,
 		Hotkeys: Hotkeys{
+			Mode: HotkeyHold,
 			// Ctrl+Alt+Space nao colide com atalhos comuns de IDE/terminal e
 			// nao e capturado pelo shell do Windows (ao contrario de Win+H).
 			Dictate:           "ctrl+alt+space",

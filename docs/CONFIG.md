@@ -28,7 +28,8 @@ lunnactl config -defaults
 
 | Chave | Tipo | Padrão | Observações |
 |---|---|---|---|
-| `dictate` | string | `ctrl+alt+space` | push-to-talk. Sintaxe: modificadores + tecla, minúsculas, `+`. Modificadores: `ctrl`, `alt`, `shift`, `win`. Pelo menos um é obrigatório |
+| `mode` | string | `hold` | `hold`: grava enquanto o atalho está segurado. `toggle`: um toque começa e outro transcreve; ao atingir `audio.maxSegmentSeconds` a gravação para e o app pergunta se transcreve (atalho de ditado) ou descarta (cancelar). `toggle` exige `cancel` (ADR-020) |
+| `dictate` | string | `ctrl+alt+space` | atalho de ditado. Sintaxe: modificadores + tecla, minúsculas, `+`. Modificadores: `ctrl`, `alt`, `shift`, `win`. Pelo menos um é obrigatório |
 | `cancel` | string | `ctrl+alt+escape` | aborta o ciclo. Vazio desabilita |
 | `togglePromptMode` | string | `""` | alterna prose/prompt. Vazio desabilita |
 | `releasePollMs` | int | `15` | intervalo de `GetAsyncKeyState` para detectar o "soltar" (ADR-008). Faixa 5–100 |
@@ -45,7 +46,7 @@ e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
 | `sampleRate` | int | `16000` | **imposto**: o whisper.cpp exige. Está aqui para diagnóstico |
 | `channels` | int | `1` | **imposto**: o pipeline é mono |
 | `frameMs` | int | `20` | bloco entregue ao pipeline. Faixa 10–100 |
-| `maxSegmentSeconds` | int | `120` | teto de memória (≈15 MB). Ao estourar, o **início** é descartado e o segmento vem `Truncated` |
+| `maxSegmentSeconds` | int | `120` | teto de memória (≈15 MB). No modo `hold`, ao estourar, o **início** é descartado e o segmento vem `Truncated`; no modo `toggle`, a gravação para (ver `hotkeys.mode`) |
 | `minSegmentMs` | int | `300` | abaixo disso o ciclo é cancelado **sem chamar o motor** |
 | `gain` | float | `1.0` | multiplica as amostras, com clamp em ±1. Faixa (0, 10] |
 | `vad.enabled` | bool | `false` | filtro de silêncio — previsto, não implementado |

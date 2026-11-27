@@ -270,6 +270,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 
 .pill[data-state="idle"]         { color: var(--ok);     border-color: var(--ok-soft);     background: var(--ok-soft); }
 .pill[data-state="recording"]    { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+.pill[data-state="awaiting"]     { color: var(--warn);   border-color: var(--warn-soft);   background: var(--warn-soft); }
 .pill[data-state="transcribing"] { color: var(--warn);   border-color: var(--warn-soft);   background: var(--warn-soft); }
 .pill[data-state="injecting"]    { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .pill[data-state="error"]        { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }

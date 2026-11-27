@@ -181,7 +181,7 @@ A conversão para WAV PCM 16 bits acontece só na borda HTTP
 
 ## 3. Máquina de estados da sessão
 
-Cinco estados, tabela de transições única e explícita em
+Seis estados, tabela de transições única e explícita em
 `internal/domain/state.go`. **Qualquer par (estado, gatilho) ausente da tabela é
 erro** (`ErrInvalidTransition`), nunca um no-op silencioso — é assim que um bug
 de orquestração aparece em vez de se esconder.
@@ -194,6 +194,10 @@ stateDiagram-v2
     idle --> idle: reset
 
     recording --> transcribing: released
+    recording --> awaiting: limit<br/>(só no modo alternado)
+    awaiting --> transcribing: released<br/>(atalho de ditado)
+    awaiting --> idle: canceled<br/>(atalho de cancelar)
+    awaiting --> error: failed
     recording --> idle: canceled<br/>(Esc ou áudio curto)
     recording --> error: failed<br/>(microfone caiu)
 

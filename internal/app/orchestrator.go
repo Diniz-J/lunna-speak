@@ -77,6 +77,12 @@ type Orchestrator struct {
 	// pressadoEm e o instante do press que abriu a gravacao atual, usado para
 	// medir quanto tempo a tecla ficou segurada (hotkeys.minHoldMs).
 	pressadoEm time.Time
+	// recCheio avisa que a gravacao do modo alternado chegou ao limite (nil no
+	// modo segurar). cheio marca que foi por isso que ela parou, e pendente
+	// guarda o audio ate o usuario responder.
+	recCheio <-chan struct{}
+	cheio    bool
+	pendente *recResult
 
 	cycleDone chan cycleResult
 	cancelCur func()
@@ -88,6 +94,8 @@ const (
 	cmdPress commandKind = iota
 	cmdRelease
 	cmdCancel
+	// cmdToggle e o toque no atalho no modo alternado.
+	cmdToggle
 	cmdSetMode
 	cmdReset
 )
@@ -264,6 +272,13 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 		case c := <-o.commands:
 			o.onCommand(ctx, c)
 
+		case <-o.recCheio:
+			o.recCheio = nil
+			if o.State() == domain.StateRecording {
+				o.cheio = true
+				o.stopRecording()
+			}
+
 		case r := <-recDone:
 			o.onRecordingFinished(ctx, r)
 
@@ -274,9 +289,15 @@ func (o *Orchestrator) Run(ctx context.Context) error {
 }
 
 func (o *Orchestrator) onHotkey(ctx context.Context, ev ports.HotkeyEvent) {
+	alternado := o.deps.Config().Hotkeys.Mode == config.HotkeyToggle
 	switch {
 	case ev.Action == ports.ActionCancel:
 		o.onCommand(ctx, command{kind: cmdCancel, at: ev.At})
+	case ev.Action == ports.ActionDictate && alternado:
+		// Soltar a tecla nao significa nada aqui.
+		if ev.Kind == ports.KindPressed {
+			o.onCommand(ctx, command{kind: cmdToggle, at: ev.At})
+		}
 	case ev.Action == ports.ActionDictate && ev.Kind == ports.KindPressed:
 		o.onCommand(ctx, command{kind: cmdPress, at: ev.At})
 	case ev.Action == ports.ActionDictate && ev.Kind == ports.KindReleased:
@@ -293,7 +314,20 @@ func (o *Orchestrator) onHotkey(ctx context.Context, ev ports.HotkeyEvent) {
 func (o *Orchestrator) onCommand(ctx context.Context, c command) {
 	switch c.kind {
 	case cmdPress:
+		if o.State() == domain.StateAwaiting {
+			o.confirmar(ctx)
+			return
+		}
 		o.startRecording(ctx, c.at)
+	case cmdToggle:
+		switch o.State() {
+		case domain.StateRecording:
+			o.stopRecording()
+		case domain.StateAwaiting:
+			o.confirmar(ctx)
+		default:
+			o.startRecording(ctx, c.at)
+		}
 	case cmdRelease:
 		// TOQUE ACIDENTAL: a tecla mal foi encostada. Cancelar em vez de
 		// parar e transcrever -- cancelCycle ja descarta o audio em silencio
@@ -345,14 +379,41 @@ func (o *Orchestrator) transition(t domain.Trigger) bool {
 		return false
 	}
 	o.state.Store(to)
+	var pergunta string
+	switch hk := o.deps.Config().Hotkeys; {
+	case to == domain.StateAwaiting:
+		pergunta = perguntaDoLimite(hk)
+	case to == domain.StateRecording && hk.Mode == config.HotkeyToggle:
+		// No alternado soltar a tecla nao encerra: o pop-up diz como.
+		pergunta = exibirCombo(hk.Dictate) + " para transcrever"
+	}
 	o.deps.Events.Publish(uibridge.EventStateChanged, uibridge.StateChanged{
 		From: string(from), To: string(to), CycleID: o.cycleIDString(), Mode: string(o.mode()),
+		Prompt: pergunta,
 	})
 	return true
 }
 
 func (o *Orchestrator) cycleIDString() string {
 	return fmt.Sprintf("c%d", o.cycleID.Load())
+}
+
+// perguntaDoLimite e o texto do pop-up. A resposta vem pelos atalhos porque o
+// pop-up nao aceita clique: aceitar tiraria o foco da janela de destino (R-01).
+func perguntaDoLimite(h config.Hotkeys) string {
+	return "Limite atingido. " + exibirCombo(h.Dictate) + " transcreve, " +
+		exibirCombo(h.Cancel) + " descarta."
+}
+
+// exibirCombo escreve "ctrl+alt+j" como "Ctrl+Alt+J".
+func exibirCombo(combo string) string {
+	partes := strings.Split(combo, "+")
+	for i, p := range partes {
+		if p != "" {
+			partes[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(partes, "+")
 }
 
 // publishError traduz um erro de dominio em um evento pronto para a UI.
@@ -370,7 +431,7 @@ func (o *Orchestrator) publishError(err error) {
 func classify(err error) (code, msg string, recoverable bool) {
 	switch {
 	case errors.Is(err, domain.ErrAudioTooShort):
-		return "audio_too_short", "Fala curta demais. Segure o atalho e fale.", true
+		return "audio_too_short", "Fala curta demais. Grave um pouco mais e tente de novo.", true
 	case errors.Is(err, domain.ErrDeviceUnavailable), errors.Is(err, domain.ErrDeviceNotFound):
 		return "device_unavailable", "Microfone indisponivel. Verifique o dispositivo e a permissao do Windows.", true
 	case errors.Is(err, domain.ErrEngineUnavailable):

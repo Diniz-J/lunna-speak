@@ -97,6 +97,7 @@ function nivelDaVoz(l) {
 const ROTULO_PILL = {
   idle: 'pronto',
   recording: 'ouvindo',
+  awaiting: 'aguardando',
   transcribing: 'transcrevendo',
   injecting: 'colando',
   error: 'erro',
@@ -106,6 +107,7 @@ const ROTULO_PILL = {
 const FRASE = {
   idle: 'Pronto',
   recording: 'Ouvindo...',
+  awaiting: 'Limite atingido',
   transcribing: 'Transcrevendo...',
   injecting: 'Colando...',
   error: 'Falhou',
@@ -130,13 +132,14 @@ function coresDaOnda() {
   return cores;
 }
 
-on(Events.StateChanged, ({ to }) => {
+on(Events.StateChanged, ({ to, prompt }) => {
   if (indicator) {
     indicator.dataset.state = to;
     indicator.textContent = ROTULO_PILL[to] ?? to;
   }
   if (cartao) {
     cartao.dataset.state = to;
+    cartao.toggleAttribute('data-com-dica', Boolean(prompt));
     cartao.classList.remove('tem-texto');
   }
   // Fora de 'recording' a lua para de seguir a voz. O alvo vai a zero e a
@@ -155,7 +158,7 @@ on(Events.StateChanged, ({ to }) => {
     if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (timerEl) timerEl.textContent = '';
   }
-  if (textEl) textEl.textContent = FRASE[to] ?? to;
+  if (textEl) textEl.textContent = prompt || FRASE[to] || to;
 });
 
 on(Events.TranscriptFinal, ({ text }) => {

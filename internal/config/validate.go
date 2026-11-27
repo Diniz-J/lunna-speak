@@ -71,6 +71,16 @@ func (c Config) Validate() error {
 			add(field, err.Error())
 		}
 	}
+	switch c.Hotkeys.Mode {
+	case HotkeyHold:
+	case HotkeyToggle:
+		// E a unica resposta para "descartar" quando a gravacao chega ao limite.
+		if c.Hotkeys.Cancel == "" {
+			add("hotkeys.cancel", "obrigatorio no modo alternado")
+		}
+	default:
+		add("hotkeys.mode", "esperado hold ou toggle")
+	}
 	if c.Hotkeys.ReleasePollMillis < 5 || c.Hotkeys.ReleasePollMillis > 100 {
 		add("hotkeys.releasePollMs", "esperado 5..100")
 	}
