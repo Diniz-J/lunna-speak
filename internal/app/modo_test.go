@@ -34,6 +34,26 @@ func captureCanonica() ports.CaptureConfig {
 	return ports.CaptureConfig{Format: domain.CanonicalFormat(), FrameMillis: 20}
 }
 
+// esperarAudio espera o duble entregar todas as amostras. O estado vira
+// "recording" ANTES de a captura comecar, e ate la Drained devolve um canal
+// nulo, que nunca fecha.
+func (h *harness) esperarAudio() {
+	h.t.Helper()
+	prazo := time.After(3 * time.Second)
+	for h.audio.Drained() == nil {
+		select {
+		case <-prazo:
+			h.t.Fatal("a captura falsa nao comecou")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	select {
+	case <-h.audio.Drained():
+	case <-prazo:
+		h.t.Fatal("o audio falso nao terminou de ser entregue")
+	}
+}
+
 // segue confirma que o estado nao muda por um tempo.
 func (h *harness) segue(estado domain.State) {
 	h.t.Helper()
@@ -174,7 +194,7 @@ func TestModoSegurarNaoPerguntaNoLimite(t *testing.T) {
 
 	h.hot.PressDictate()
 	h.waitState(domain.StateRecording)
-	<-h.audio.Drained()
+	h.esperarAudio()
 	h.segue(domain.StateRecording)
 	h.hot.ReleaseDictate()
 	h.waitState(domain.StateIdle)

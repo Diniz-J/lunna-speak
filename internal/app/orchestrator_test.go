@@ -485,11 +485,7 @@ func TestOSilencioDasPontasNaoChegaAoMotor(t *testing.T) {
 	// espera, os ultimos quadros somem conforme a velocidade da maquina -- foi
 	// assim que este teste passou no Linux e reprovou no Windows sob -race,
 	// com 40 ms a menos, exatamente dois quadros.
-	select {
-	case <-h.audio.Drained():
-	case <-time.After(2 * time.Second):
-		t.Fatal("o audio falso nao terminou de ser entregue")
-	}
+	h.esperarAudio()
 	h.hot.ReleaseDictate()
 	h.waitState(domain.StateIdle)
 
