@@ -122,10 +122,11 @@ func TestResumeRelataAtalhoOcupado(t *testing.T) {
 func TestExpiracaoComAtalhoOcupadoAvisaATela(t *testing.T) {
 	c := montarServicoComPausa(t, 30*time.Millisecond)
 	hk := comAtalhosAtivos(t, c)
+	// Antes da pausa: depois dela o prazo le o mapa de outra goroutine.
+	c.atalhos.Taken = map[string]bool{hk.Dictate: true}
 	if err := c.svc.PauseHotkeys(); err != nil {
 		t.Fatal(err)
 	}
-	c.atalhos.Taken = map[string]bool{hk.Dictate: true}
 
 	c.bus.esperarTipo(t, uibridge.EventSessionError)
 }
