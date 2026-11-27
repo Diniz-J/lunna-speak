@@ -139,6 +139,7 @@ on(Events.StateChanged, ({ to, prompt }) => {
   }
   if (cartao) {
     cartao.dataset.state = to;
+    cartao.toggleAttribute('data-com-dica', Boolean(prompt));
     cartao.classList.remove('tem-texto');
   }
   // Fora de 'recording' a lua para de seguir a voz. O alvo vai a zero e a

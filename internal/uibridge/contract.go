@@ -60,7 +60,8 @@ type StateChanged struct {
 	CycleID string `json:"cycleId"`
 	// Mode e "prose" ou "prompt".
 	Mode string `json:"mode"`
-	// Prompt e a pergunta a exibir quando To e "awaiting"; vazio no resto.
+	// Prompt e o texto a exibir no lugar da frase do estado: a pergunta em
+	// "awaiting" e, no modo alternado, como parar em "recording".
 	Prompt string `json:"prompt,omitempty"`
 }
 

@@ -71,6 +71,25 @@ func TestModoAlternadoUmToqueComecaEOutroTranscreve(t *testing.T) {
 	}
 }
 
+// O pop-up precisa dizer como encerrar: no alternado soltar a tecla nao basta.
+func TestSoOModoAlternadoDizComoParar(t *testing.T) {
+	for _, c := range []struct {
+		modo, quer string
+	}{
+		{config.HotkeyToggle, "Ctrl+Alt+Space para transcrever"},
+		{config.HotkeyHold, ""},
+	} {
+		h := newHarness(t, func(cfg *config.Config) { cfg.Hotkeys.Mode = c.modo })
+		h.hot.PressDictate()
+		h.waitState(domain.StateRecording)
+
+		sc, ok := h.waitEvent(uibridge.EventStateChanged).Payload.(uibridge.StateChanged)
+		if !ok || sc.To != string(domain.StateRecording) || sc.Prompt != c.quer {
+			t.Errorf("%s: evento = %+v, quer prompt %q", c.modo, sc, c.quer)
+		}
+	}
+}
+
 func TestLimiteParaDeGravarEPergunta(t *testing.T) {
 	h := alternado(t)
 	h.audio.SetSamples(falaLonga())

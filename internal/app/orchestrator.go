@@ -380,8 +380,12 @@ func (o *Orchestrator) transition(t domain.Trigger) bool {
 	}
 	o.state.Store(to)
 	var pergunta string
-	if to == domain.StateAwaiting {
-		pergunta = perguntaDoLimite(o.deps.Config().Hotkeys)
+	switch hk := o.deps.Config().Hotkeys; {
+	case to == domain.StateAwaiting:
+		pergunta = perguntaDoLimite(hk)
+	case to == domain.StateRecording && hk.Mode == config.HotkeyToggle:
+		// No alternado soltar a tecla nao encerra: o pop-up diz como.
+		pergunta = exibirCombo(hk.Dictate) + " para transcrever"
 	}
 	o.deps.Events.Publish(uibridge.EventStateChanged, uibridge.StateChanged{
 		From: string(from), To: string(to), CycleID: o.cycleIDString(), Mode: string(o.mode()),

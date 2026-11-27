@@ -247,35 +247,75 @@ async function main() {
     await p.close();
   });
 
-  await teste('o interruptor liga o modo alternado', async () => {
-    const p = await abrirJanela(browser, base);
+  const abrirModo = async (preparar = null) => {
+    const p = await abrirJanela(browser, base, preparar);
     await p.locator('.tabs button[data-tab="settings"]').click();
-    await p.waitForSelector('#settings-form');
-    const chave = p.locator('#cfg-hotkeys-mode');
-    conferirIgual(await chave.getAttribute('role'), 'switch', 'papel');
-    conferirIgual(await chave.isChecked(), false, 'desligado no modo segurar');
-    await chave.check();
+    await p.waitForSelector('#cfg-hotkeys-mode');
+    return p;
+  };
+  const marcado = (p) => p.evaluate(
+    () => document.querySelector('#cfg-hotkeys-mode input:checked')?.value);
+  const patches = (p) => p.evaluate(
+    () => window.__chamadas.filter((c) => c.nome === 'SetConfig').map((c) => c.args[0]));
+  // O selo "ativo" é o que diz qual dos dois está valendo.
+  const comSelo = (p) => p.evaluate(() => [...document.querySelectorAll('.opcao-modo')]
+    .filter((o) => getComputedStyle(o.querySelector('.selo')).visibility === 'visible')
+    .map((o) => o.querySelector('input').value));
+
+  await teste('os dois modos aparecem, com o ativo marcado', async () => {
+    for (const modo of ['hold', 'toggle']) {
+      const p = await abrirModo(modo === 'toggle'
+        ? () => { window.__estado.config.hotkeys.mode = 'toggle'; } : null);
+      const texto = await p.locator('#cfg-hotkeys-mode').textContent();
+      conferir(texto.includes('Segurar para falar') && texto.includes('Tocar para ligar e desligar'),
+        `os dois nomes: ${texto}`);
+      conferirIgual(await marcado(p), modo, 'marcado');
+      conferirIgual(await comSelo(p), [modo], 'selo ativo');
+      await p.close();
+    }
+  });
+
+  await teste('escolher um modo salva na hora, nos dois sentidos', async () => {
+    const p = await abrirModo();
+    await p.getByText('Tocar para ligar e desligar').click();
+    await p.waitForSelector('#status-bar[data-tipo="ok"]');
+    conferirIgual(await comSelo(p), ['toggle'], 'selo');
+    // O que já foi salvo não é mudança pendente.
     await p.locator('#settings-save').click();
-    await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
-    conferirIgual(
-      await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]),
-      { hotkeys: { mode: 'toggle' } }, 'patch');
+    conferirIgual((await patches(p)).length, 1, 'chamadas a SetConfig depois de Salvar');
+    await p.getByText('Segurar para falar').click();
+    await p.waitForFunction(
+      () => window.__chamadas.filter((c) => c.nome === 'SetConfig').length === 2);
+    conferirIgual(await patches(p),
+      [{ hotkeys: { mode: 'toggle' } }, { hotkeys: { mode: 'hold' } }], 'patches');
     await p.close();
   });
 
-  await teste('o interruptor ligado volta como "segurar" ao ser desligado', async () => {
-    const p = await abrirJanela(browser, base, () => {
-      window.__estado.config.hotkeys.mode = 'toggle';
+  await teste('modo recusado volta para o que está valendo', async () => {
+    const p = await abrirModo(() => {
+      window.__estado.falhas.SetConfig = 'obrigatorio no modo alternado';
     });
-    await p.locator('.tabs button[data-tab="settings"]').click();
-    await p.waitForSelector('#settings-form');
-    conferirIgual(await p.isChecked('#cfg-hotkeys-mode'), true, 'ligado');
-    await p.locator('#cfg-hotkeys-mode').uncheck();
-    await p.locator('#settings-save').click();
-    await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
-    conferirIgual(
-      await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]),
-      { hotkeys: { mode: 'hold' } }, 'patch');
+    await p.getByText('Tocar para ligar e desligar').click();
+    await p.waitForSelector('#status-bar[data-tipo="erro"]');
+    conferirIgual(await marcado(p), 'hold', 'marcado');
+    await p.close();
+  });
+
+  await teste('gravando no modo alternado, o pop-up diz como parar', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.setViewportSize({ width: 440, height: 132 });
+    await p.emitir('state.changed', { from: 'idle', to: 'recording',
+      prompt: 'Ctrl+Alt+Escape para transcrever' });
+    conferirIgual(await p.locator('#overlay-text').textContent(),
+      'Ctrl+Alt+Escape para transcrever', 'dica');
+    // Medidas de layout (a animação de entrada escala o cartão). Sem espaço, o
+    // texto é espremido: a altura rolável passa da visível.
+    const medida = await p.evaluate(() => {
+      const t = document.getElementById('overlay-text');
+      return { visivel: t.offsetHeight, inteira: t.scrollHeight };
+    });
+    conferir(medida.visivel < 30 && medida.inteira <= medida.visivel + 1,
+      `uma linha, sem corte: ${JSON.stringify(medida)}`);
     await p.close();
   });
 

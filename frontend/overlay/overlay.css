@@ -306,6 +306,9 @@ body.overlay {
   font-size: var(--t-md);
 }
 
+/* Como parar, no modo alternado: menor, para caber sob a onda. */
+.overlay-card[data-state="recording"][data-com-dica] .overlay-text { font-size: var(--t-sm); }
+
 .overlay-text {
   margin: 0;
   font-size: var(--t-lg);

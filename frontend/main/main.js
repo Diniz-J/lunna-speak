@@ -523,8 +523,12 @@ function linhaHistorico(h) {
 const CAMPOS = [
   { secao: 'Atalhos', path: 'hotkeys.dictate', rotulo: 'Ditar', tipo: 'hotkey' },
   { secao: 'Atalhos', path: 'hotkeys.cancel', rotulo: 'Cancelar', tipo: 'hotkey' },
-  { secao: 'Atalhos', path: 'hotkeys.mode', tipo: 'interruptor', ligado: 'toggle', desligado: 'hold',
-    rotulo: 'Modo alternado: um toque começa a gravar, outro transcreve' },
+  { secao: 'Atalhos', path: 'hotkeys.mode', rotulo: 'Como acionar o ditado', tipo: 'modo',
+    opcoes: [
+      { valor: 'hold', nome: 'Segurar para falar', ajuda: 'Grava enquanto o atalho está pressionado.' },
+      { valor: 'toggle', nome: 'Tocar para ligar e desligar',
+        ajuda: 'Um toque começa, outro transcreve.' },
+    ] },
   { secao: 'Áudio', path: 'audio.deviceId', rotulo: 'Microfone', tipo: 'device' },
   { secao: 'Áudio', path: 'audio.minSegmentMs', rotulo: 'Fala mínima (ms)', tipo: 'number' },
   { secao: 'Áudio', path: 'audio.maxSegmentSeconds', rotulo: 'Fala máxima (s)', tipo: 'number' },
@@ -677,6 +681,10 @@ function ligarCaptura(campo, { opcional, salvar }) {
   });
 }
 
+function marcarOpcao(grupo, valor) {
+  for (const r of grupo.querySelectorAll('input')) r.checked = r.value === valor;
+}
+
 /** Diz se o formulário aberto tem algo que um recarregamento apagaria. */
 let edicaoPendente = () => false;
 
@@ -731,7 +739,25 @@ render.settings = async () => {
       });
     }
 
-    if (campo.tipo === 'bool' || campo.tipo === 'interruptor') {
+    if (campo.tipo === 'modo') {
+      const [secao, chave] = campo.path.split('.');
+      // Salva ao escolher: o que está marcado é sempre o que está valendo.
+      controle.addEventListener('change', (ev) => {
+        const escolhido = ev.target.value;
+        naFila(async () => {
+          try {
+            await call.setConfig(patchDeCaminho(campo.path, escolhido));
+          } catch (err) {
+            marcarOpcao(controle, cfg[secao][chave]);
+            throw err;
+          }
+          cfg[secao][chave] = escolhido;
+          avisar(`modo salvo: ${campo.opcoes.find((o) => o.valor === escolhido).nome}`, 'ok');
+        });
+      });
+      grupo.append(el('div', { class: 'linha-modo' },
+        el('span', { text: campo.rotulo }), controle));
+    } else if (campo.tipo === 'bool') {
       grupo.append(el('label', { class: 'linha-bool', for: id }, controle, campo.rotulo));
     } else {
       const linha = el('label', { class: 'linha', for: id },
@@ -797,9 +823,13 @@ render.settings = async () => {
 
 function controleDeCampo(campo, valor, id, dispositivos) {
   switch (campo.tipo) {
-    case 'interruptor':
-      return el('input', { type: 'checkbox', id, role: 'switch', class: 'interruptor',
-        checked: valor === campo.ligado });
+    case 'modo':
+      return el('div', { id, class: 'opcoes-modo', role: 'radiogroup', 'aria-label': campo.rotulo },
+        campo.opcoes.map((o) => el('label', { class: 'opcao-modo' },
+          el('input', { type: 'radio', name: id, value: o.valor, checked: valor === o.valor }),
+          el('span', { class: 'nome', text: o.nome }),
+          el('span', { class: 'selo', text: 'ativo' }),
+          el('span', { class: 'ajuda', text: o.ajuda }))));
     case 'hotkey':
       return el('input', { type: 'text', id, value: valor ?? '', readonly: true,
         class: 'captura', title: 'clique e pressione a combinação' });
@@ -829,7 +859,7 @@ function controleDeCampo(campo, valor, id, dispositivos) {
 
 function valorDoControle(campo, controle) {
   if (campo.tipo === 'bool') return controle.checked;
-  if (campo.tipo === 'interruptor') return controle.checked ? campo.ligado : campo.desligado;
+  if (campo.tipo === 'modo') return controle.querySelector('input:checked')?.value;
   if (campo.tipo === 'number') return Number(controle.value);
   return controle.value;
 }
