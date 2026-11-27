@@ -81,11 +81,8 @@ func newHarnessComLog(t *testing.T, tune func(*config.Config), log *slog.Logger)
 	// O VAD e montado como o bootstrap monta: a partir da config. Assim o
 	// teste exercita a mesma ligacao que o app de verdade, em vez de uma
 	// montagem propria que poderia divergir dela.
-	var vad ports.VoiceActivityDetector
-	if cfg.Audio.VAD.Enabled {
-		quadros := max(cfg.Audio.VAD.HangoverMillis/max(cfg.Audio.FrameMillis, 1), 1)
-		vad = energy.New(cfg.Audio.VAD.ThresholdDB, quadros)
-	}
+	quadros := max(cfg.Audio.VAD.HangoverMillis/max(cfg.Audio.FrameMillis, 1), 1)
+	var vad ports.VoiceActivityDetector = energy.New(cfg.Audio.VAD.ThresholdDB, quadros)
 
 	orq, err := app.New(app.Deps{
 		Config:      func() config.Config { return cfg },

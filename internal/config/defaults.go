@@ -23,7 +23,7 @@ func Default() Config {
 			MinSegmentMillis:  300,
 			Gain:              1.0,
 			VAD: VAD{
-				Enabled:        false, // previsto, nao implementado
+				Enabled:        false, // um recorte mal calibrado custa a primeira silaba
 				ThresholdDB:    -45,
 				TrimSilence:    true,
 				HangoverMillis: 300,

@@ -242,14 +242,10 @@ func (o *Orchestrator) processar(ctx context.Context, r recResult) {
 	// audio, e no push-to-talk o usuario aperta, pensa, fala, para e so entao
 	// solta -- as duas pontas costumam ter centenas de milissegundos de nada.
 	// O que for cortado aqui sai direto da latencia que ele sente (R-03).
-	if o.deps.VAD != nil && cfg.Audio.VAD.TrimSilence {
+	if o.deps.VAD != nil && cfg.Audio.VAD.Enabled && cfg.Audio.VAD.TrimSilence {
 		antes := r.segment.Duration()
 		r.segment = o.deps.VAD.Trim(r.segment)
-		if cortado := antes - r.segment.Duration(); cortado > 0 {
-			o.deps.Log.Debug("silencio recortado das pontas",
-				slog.Duration("cortado", cortado),
-				slog.Duration("restou", r.segment.Duration()))
-		}
+		r.recortado = antes - r.segment.Duration()
 	}
 
 	// Piso de duracao: toque acidental no atalho, ou fala curta demais para
@@ -257,8 +253,12 @@ func (o *Orchestrator) processar(ctx context.Context, r recResult) {
 	// concluiu corretamente que nao havia o que transcrever -- e um erro
 	// vermelho a cada roçar no atalho seria ruido.
 	if d := r.segment.Duration(); d < der.MinSegment {
+		detalhe := d.Truncate(time.Millisecond).String()
+		if r.recortado > 0 {
+			detalhe += ", recortados " + r.recortado.Truncate(time.Millisecond).String()
+		}
 		o.publishError(domain.Wrap("app.record",
-			"fala curta demais ("+d.Truncate(time.Millisecond).String()+")", domain.ErrAudioTooShort))
+			"fala curta demais ("+detalhe+")", domain.ErrAudioTooShort))
 		o.transition(domain.TriggerCanceled)
 		return
 	}

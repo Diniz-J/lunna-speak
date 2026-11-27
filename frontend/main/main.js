@@ -532,6 +532,8 @@ const CAMPOS = [
   { secao: 'Áudio', path: 'audio.deviceId', rotulo: 'Microfone', tipo: 'device' },
   { secao: 'Áudio', path: 'audio.minSegmentMs', rotulo: 'Fala mínima (ms)', tipo: 'number' },
   { secao: 'Áudio', path: 'audio.maxSegmentSeconds', rotulo: 'Fala máxima (s)', tipo: 'number' },
+  { secao: 'Áudio', path: 'audio.vad.enabled', rotulo: 'Cortar silêncio nas pontas do áudio',
+    tipo: 'bool' },
   { secao: 'Transcrição', path: 'model.language', rotulo: 'Idioma', tipo: 'text' },
   { secao: 'Transcrição', path: 'whisper.threads', rotulo: 'Threads (0 = automático)', tipo: 'number' },
   { secao: 'Transcrição', path: 'whisper.beamSize', rotulo: 'Beam size (0 = greedy)', tipo: 'number' },
