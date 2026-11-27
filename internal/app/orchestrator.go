@@ -151,8 +151,10 @@ func (c command) priority() int {
 
 type recResult struct {
 	segment domain.Segment
-	dropped uint64
-	err     error
+	// recortado e quanto de silencio saiu das pontas antes de transcrever.
+	recortado time.Duration
+	dropped   uint64
+	err       error
 }
 
 type cycleResult struct {

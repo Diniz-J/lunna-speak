@@ -74,7 +74,7 @@ type Audio struct {
 	VAD  VAD     `json:"vad"`
 }
 
-// VAD configura o filtro de silencio (previsto, nao implementado).
+// VAD configura o recorte de silencio das pontas do audio.
 type VAD struct {
 	Enabled bool `json:"enabled"`
 	// ThresholdDB e o nivel abaixo do qual o frame conta como silencio.

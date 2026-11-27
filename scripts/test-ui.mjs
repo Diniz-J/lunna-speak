@@ -147,6 +147,21 @@ async function main() {
 
   // O microfone vira uma lista a partir do ListDevices; texto livre só quando
   // a enumeração não está disponível.
+  await teste('o recorte de silêncio vem desligado e salva só a própria chave', async () => {
+    const p = await abrirJanela(browser, base);
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    const caixa = p.getByLabel('Cortar silêncio nas pontas do áudio');
+    conferirIgual(await caixa.isChecked(), false, 'desligado');
+    await caixa.check();
+    await p.locator('#settings-save').click();
+    await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
+    conferirIgual(
+      await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]),
+      { audio: { vad: { enabled: true } } }, 'patch');
+    await p.close();
+  });
+
   await teste('o microfone aparece como lista de dispositivos', async () => {
     const p = await abrirJanela(browser, base);
     await p.locator('.tabs button[data-tab="settings"]').click();

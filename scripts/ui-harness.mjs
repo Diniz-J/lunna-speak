@@ -74,7 +74,8 @@ window.__estado = {
   config: {
     version: 1,
     hotkeys: { dictate: 'ctrl+alt+space', cancel: 'ctrl+alt+x', togglePromptMode: '', releasePollMs: 15, mode: 'hold' },
-    audio: { deviceId: '', frameMs: 20, minSegmentMs: 300, maxSegmentSeconds: 120 },
+    audio: { deviceId: '', frameMs: 20, minSegmentMs: 300, maxSegmentSeconds: 120,
+      vad: { enabled: false, trimSilence: true } },
     whisper: { binaryPath: '', host: '127.0.0.1', port: 0, threads: 0, gpu: 'auto',
                temperature: 0, beamSize: 0, startupTimeoutMs: 20000, requestTimeoutMs: 120000,
                maxRestarts: 3, initialPromptBudget: 700, extraArgs: [] },

@@ -204,11 +204,10 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		}))
 	}
 
-	var vad ports.VoiceActivityDetector
-	if cfg.Audio.VAD.Enabled {
-		frames := max(cfg.Audio.VAD.HangoverMillis/max(cfg.Audio.FrameMillis, 1), 1)
-		vad = energy.New(cfg.Audio.VAD.ThresholdDB, frames)
-	}
+	// Montado sempre: quem liga o recorte e `audio.vad.enabled`, lido a cada
+	// ditado, para valer sem reiniciar o app.
+	frames := max(cfg.Audio.VAD.HangoverMillis/max(cfg.Audio.FrameMillis, 1), 1)
+	var vad ports.VoiceActivityDetector = energy.New(cfg.Audio.VAD.ThresholdDB, frames)
 
 	orq, err := app.New(app.Deps{
 		Config:      store.Current,

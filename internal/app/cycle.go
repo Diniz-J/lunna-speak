@@ -161,6 +161,7 @@ func (o *Orchestrator) runCycle(ctx context.Context, rec recResult) {
 	o.deps.Log.Info("ditado concluido",
 		slog.Int("caracteres", utf8.RuneCountInString(tr.Text)),
 		slog.Int64("audio_ms", m.AudioDuration.Milliseconds()),
+		slog.Int64("recortado_ms", rec.recortado.Milliseconds()),
 		slog.Int64("e2e_ms", m.EndToEnd.Milliseconds()),
 		slog.Float64("rtf", m.RealTimeFactor()))
 

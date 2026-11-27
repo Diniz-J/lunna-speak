@@ -49,7 +49,7 @@ e por não ser capturado pelo shell do Windows (ao contrário de `Win+H`).
 | `maxSegmentSeconds` | int | `120` | teto de memória (≈15 MB). No modo `hold`, ao estourar, o **início** é descartado e o segmento vem `Truncated`; no modo `toggle`, a gravação para (ver `hotkeys.mode`) |
 | `minSegmentMs` | int | `300` | abaixo disso o ciclo é cancelado **sem chamar o motor** |
 | `gain` | float | `1.0` | multiplica as amostras, com clamp em ±1. Faixa (0, 10] |
-| `vad.enabled` | bool | `false` | filtro de silêncio — previsto, não implementado |
+| `vad.enabled` | bool | `false` | recorta o silêncio das pontas antes de transcrever (com `vad.trimSilence`). Vale no próximo ditado. O log registra `recortado_ms`. Desligado porque um recorte mal calibrado custa a primeira sílaba |
 | `vad.thresholdDb` | float | `-45` | nível abaixo do qual o frame conta como silêncio. Faixa −120–0 |
 | `vad.trimSilence` | bool | `true` | recorta silêncio das pontas antes de transcrever |
 | `vad.hangoverMs` | int | `300` | mantém "fala" ativa após a energia cair, para não cortar o fim das palavras |
