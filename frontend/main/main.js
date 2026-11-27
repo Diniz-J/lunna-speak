@@ -561,6 +561,113 @@ function fundirPatches(patches) {
   return out;
 }
 
+// --- captura de atalho ---
+
+/**
+ * Nome de cada tecla nomeada, pelo virtual-key code. São os nomes que o
+ * adaptador Win32 entende (hotkey/win32/parse.go); um teste confere os dois.
+ */
+const TECLA_POR_CODIGO = {
+  8: 'backspace', 9: 'tab', 13: 'enter', 19: 'pause', 20: 'capslock', 27: 'escape',
+  32: 'space', 33: 'pageup', 34: 'pagedown', 35: 'end', 36: 'home', 37: 'left',
+  38: 'up', 39: 'right', 40: 'down', 44: 'printscreen', 45: 'insert', 46: 'delete',
+  106: 'multiply', 107: 'add', 109: 'subtract', 110: 'decimal', 111: 'divide',
+};
+
+/** Shift, Ctrl, Alt, as duas teclas Windows e o AltGr. */
+const CODIGOS_DE_MODIFICADOR = new Set([16, 17, 18, 91, 92, 93, 225]);
+
+/**
+ * `keyCode` está obsoleto no padrão, mas no WebView2 é o virtual-key do
+ * Windows, que é o que o RegisterHotKey recebe. `code` descreve a posição
+ * física e `key` muda com o AltGr (Ctrl+Alt).
+ */
+function nomeDaTecla(codigo) {
+  if (codigo >= 65 && codigo <= 90) return String.fromCharCode(codigo).toLowerCase();
+  if (codigo >= 48 && codigo <= 57) return String.fromCharCode(codigo);
+  if (codigo >= 96 && codigo <= 105) return `numpad${codigo - 96}`;
+  if (codigo >= 112 && codigo <= 127) return `f${codigo - 111}`;
+  return TECLA_POR_CODIGO[codigo] ?? null;
+}
+
+const CAPTURA_EXPIRA_EM_MS = 10000;
+
+/**
+ * Pausar, retomar e salvar saem em ordem: passar de um campo ao outro não pode
+ * deixar o "retomar" do primeiro chegar depois do "pausar" do segundo.
+ */
+let filaDeAtalhos = Promise.resolve();
+function naFila(acao) {
+  filaDeAtalhos = filaDeAtalhos
+    .then(acao)
+    .catch((err) => avisar(mensagemDeErro(err), 'erro'));
+}
+
+/**
+ * Transforma o campo em captura: clicar (ou Enter) e apertar a combinação.
+ * `salvar` recebe o combo; vazio desativa, e só vale para campo `opcional`.
+ */
+function ligarCaptura(campo, { opcional, salvar }) {
+  let encerrar = null; // preenchido enquanto captura
+  const dica = opcional ? 'Esc desiste; Delete desativa' : 'Esc desiste';
+  const orientar = (texto) => avisar(texto, 'info', { fixo: true });
+
+  const comecar = () => {
+    if (encerrar) return;
+    const anterior = campo.value;
+    const prazo = setTimeout(() => encerrar?.(), CAPTURA_EXPIRA_EM_MS);
+    encerrar = (combo) => {
+      encerrar = null;
+      clearTimeout(prazo);
+      campo.classList.remove('capturando');
+      campo.placeholder = '';
+      campo.value = anterior;
+      avisar('');
+      naFila(() => call.resumeHotkeys());
+      if (combo !== undefined && combo !== anterior) naFila(() => salvar(combo));
+    };
+    campo.classList.add('capturando');
+    campo.value = '';
+    campo.placeholder = 'pressione a combinação…';
+    campo.focus();
+    orientar(dica);
+    naFila(() => call.pauseHotkeys());
+  };
+
+  campo.addEventListener('click', comecar);
+  campo.addEventListener('blur', () => encerrar?.());
+  campo.addEventListener('keydown', (ev) => {
+    if (!encerrar) {
+      if (ev.key === 'Enter') { ev.preventDefault(); comecar(); }
+      return;
+    }
+    // Durante a captura nenhuma tecla age na janela.
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.repeat) return;
+
+    const modificadores = [
+      ev.ctrlKey && 'ctrl', ev.altKey && 'alt', ev.shiftKey && 'shift', ev.metaKey && 'win',
+    ].filter(Boolean);
+    if (CODIGOS_DE_MODIFICADOR.has(ev.keyCode)) {
+      campo.placeholder = `${modificadores.join('+')}+…`;
+      return;
+    }
+    if (modificadores.length === 0) {
+      if (ev.key === 'Escape') encerrar();
+      else if (opcional && (ev.key === 'Delete' || ev.key === 'Backspace')) encerrar('');
+      else orientar(`inclua Ctrl, Alt, Shift ou Win. ${dica}`);
+      return;
+    }
+    const tecla = nomeDaTecla(ev.keyCode);
+    if (!tecla) { orientar(`essa tecla não pode ser usada em um atalho. ${dica}`); return; }
+    encerrar([...modificadores, tecla].join('+'));
+  });
+}
+
+/** Diz se o formulário aberto tem algo que um recarregamento apagaria. */
+let edicaoPendente = () => false;
+
 render.settings = async () => {
   const painel = $('#tab-settings');
   trocar(painel, el('p', { class: 'vazio', text: 'carregando…' }));
@@ -597,6 +704,21 @@ render.settings = async () => {
     const controle = controleDeCampo(campo, valor, id, dispositivos);
     controles.set(campo.path, { campo, controle });
 
+    if (campo.tipo === 'hotkey') {
+      const [secao, chave] = campo.path.split('.');
+      ligarCaptura(controle, {
+        // Sem atalho de ditado não há como ditar.
+        opcional: chave !== 'dictate',
+        // Salva na hora, só este campo: o resto do formulário continua pendente.
+        salvar: async (combo) => {
+          await call.setConfig(patchDeCaminho(campo.path, combo));
+          cfg[secao][chave] = combo;
+          controle.value = combo;
+          avisar(combo ? `atalho salvo: ${combo}` : 'atalho desativado', 'ok');
+        },
+      });
+    }
+
     if (campo.tipo === 'bool') {
       grupo.append(el('label', { class: 'linha-bool', for: id }, controle, campo.rotulo));
     } else {
@@ -630,17 +752,23 @@ render.settings = async () => {
     el('button', { class: 'btn', type: 'button', text: 'Descartar', onclick: () => render.settings() }),
   ));
 
-  form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    // Envia só o que mudou: o backend aplica patch parcial, e mandar a config
-    // inteira sobrescreveria mudanças que outra janela fez enquanto esta tela
-    // estava aberta.
+  // Só o que mudou: o backend aplica patch parcial, e mandar a config inteira
+  // sobrescreveria mudanças que outra janela fez enquanto esta tela estava
+  // aberta.
+  const mudancas = () => {
     const patches = [];
     for (const [path, { campo, controle }] of controles) {
       const antes = lerCaminho(cfg, path);
       const agora = valorDoControle(campo, controle);
       if (agora !== antes) patches.push(patchDeCaminho(path, agora));
     }
+    return patches;
+  };
+  edicaoPendente = () => mudancas().length > 0;
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const patches = mudancas();
     if (patches.length === 0) { avisar('nada mudou', 'info'); return; }
 
     try {
@@ -657,6 +785,9 @@ render.settings = async () => {
 
 function controleDeCampo(campo, valor, id, dispositivos) {
   switch (campo.tipo) {
+    case 'hotkey':
+      return el('input', { type: 'text', id, value: valor ?? '', readonly: true,
+        class: 'captura', title: 'clique e pressione a combinação' });
     case 'bool':
       return el('input', { type: 'checkbox', id, checked: valor === true });
     case 'number':
@@ -960,6 +1091,8 @@ function ligarEventos() {
     call.getConfig().then((c) => aplicarTema(c?.ui?.theme)).catch(() => {});
     // Outra janela salvou. Recarrega a aba aberta, não todas.
     const visivel = abas.find((a) => !document.getElementById(`tab-${a}`)?.hidden);
+    // Configurações com edição pendente (ou captura em curso) não recarrega.
+    if (visivel === 'settings' && edicaoPendente()) return;
     if (visivel) render[visivel]?.();
   });
 

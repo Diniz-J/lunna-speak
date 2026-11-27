@@ -466,6 +466,10 @@ input:focus, select:focus {
 input::placeholder { color: var(--fg-subtle); }
 input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 
+/* Campo de atalho: clica-se nele e aperta-se a combinação. */
+input.captura { cursor: pointer; }
+input.captura.capturando { border-color: var(--accent); background: var(--accent-soft); }
+
 /* Busca com a lupa dentro do campo. */
 .barra-filtro { display: flex; gap: 10px; margin-bottom: 14px; }
 .campo-busca { position: relative; flex: 1; }

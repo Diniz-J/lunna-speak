@@ -191,6 +191,11 @@ func (c *cacheFalso) Invalidate() { c.invalidacoes++ }
 
 func montarServico(t *testing.T) *cenario {
 	t.Helper()
+	return montarServicoComPausa(t, 0)
+}
+
+func montarServicoComPausa(t *testing.T, pausa time.Duration) *cenario {
+	t.Helper()
 	dir := t.TempDir()
 	store := config.NewStore(dir)
 	if _, err := store.Load(); err != nil {
@@ -213,6 +218,7 @@ func montarServico(t *testing.T) *cenario {
 		Dictionary:         memory.NewDictionary(),
 		Events:             c.bus,
 		Hotkeys:            c.atalhos,
+		HotkeyPauseLimit:   pausa,
 		Version:            "1.2.3",
 		Commit:             "abc1234",
 		DataDir:            dir,

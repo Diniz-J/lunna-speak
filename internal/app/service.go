@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Diniz-J/lunna-speak/internal/config"
@@ -34,6 +35,11 @@ type Service struct {
 	// teste responde ErrNotImplemented em vez de mentir que nao ha conflito, e
 	// o atalho novo so vale na proxima abertura.
 	hotkeys ports.HotkeyListener
+	// muPausa protege pausa, o prazo da suspensao dos atalhos (nulo: ativos).
+	muPausa       sync.Mutex
+	pausa         *time.Timer
+	numeroDaPausa uint64
+	limiteDaPausa time.Duration
 
 	// caches sao os pos-processadores que mantem copia do dicionario em
 	// memoria. Ver invalidarCaches.
@@ -88,6 +94,9 @@ type ServiceDeps struct {
 	Injector     ports.TextInjector
 	Events       ports.EventSink
 	Hotkeys      ports.HotkeyListener
+	// HotkeyPauseLimit e quanto dura, no maximo, a suspensao dos atalhos.
+	// Zero usa o padrao.
+	HotkeyPauseLimit time.Duration
 	// CachesDeDicionario recebem aviso a cada escrita no dicionario. Vazio e
 	// valido: o pos-processamento por dicionario pode estar desligado.
 	CachesDeDicionario []CacheDeDicionario
@@ -99,11 +108,16 @@ type ServiceDeps struct {
 
 // NewService monta o servico.
 func NewService(d ServiceDeps) *Service {
+	limite := d.HotkeyPauseLimit
+	if limite <= 0 {
+		limite = limitePadraoDaPausa
+	}
 	return &Service{
 		orq: d.Orchestrator, store: d.Store, models: d.Models, engine: d.Engine,
 		devices: d.Devices, history: d.History, dict: d.Dictionary, inject: d.Injector,
 		events: d.Events, hotkeys: d.Hotkeys, version: d.Version, commit: d.Commit,
 		dataDir: d.DataDir, dbPath: d.DatabasePath, caches: d.CachesDeDicionario,
+		limiteDaPausa: limite,
 	}
 }
 
