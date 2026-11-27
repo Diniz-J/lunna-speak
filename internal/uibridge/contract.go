@@ -60,6 +60,8 @@ type StateChanged struct {
 	CycleID string `json:"cycleId"`
 	// Mode e "prose" ou "prompt".
 	Mode string `json:"mode"`
+	// Prompt e a pergunta a exibir quando To e "awaiting"; vazio no resto.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // AudioLevels acompanha EventAudioLevels.

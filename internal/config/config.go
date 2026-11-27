@@ -27,8 +27,18 @@ type Config struct {
 	Paths   Paths   `json:"paths"`
 }
 
+// Modos do atalho de ditado (hotkeys.mode).
+const (
+	// HotkeyHold grava enquanto a tecla esta segurada (push-to-talk).
+	HotkeyHold = "hold"
+	// HotkeyToggle grava de um toque ate o outro.
+	HotkeyToggle = "toggle"
+)
+
 // Hotkeys configura os atalhos globais.
 type Hotkeys struct {
+	// Mode e HotkeyHold ou HotkeyToggle. Ver ADR-020.
+	Mode string `json:"mode"`
 	// Dictate e o push-to-talk. Sintaxe: modificadores + tecla, separados por
 	// "+", em minusculas. Modificadores validos: ctrl, alt, shift, win.
 	Dictate string `json:"dictate"`

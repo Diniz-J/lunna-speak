@@ -327,6 +327,14 @@ render.home = async () => {
   const motorNoAr = diag?.motor?.running === true;
   const historicoLigado = cfg?.history?.enabled !== false;
 
+  const alternado = cfg?.hotkeys?.mode === 'toggle';
+  // O título descreve o gesto, que depende do modo. Só se o Início ainda for a
+  // aba aberta: esta função terminou de carregar depois de um await.
+  const titulo = $('#titulo-tela');
+  if (titulo && !$('#tab-home')?.hidden) {
+    titulo.textContent = alternado ? 'Aperte, fale, aperte.' : TITULO_DA_ABA.home;
+  }
+
   // O subtítulo do cabeçalho é o estado, e não uma frase fixa: é a resposta à
   // única pergunta que esta tela existe para responder.
   const sub = $('.subtitulo');
@@ -344,9 +352,11 @@ render.home = async () => {
     atalho
       ? comboDeTeclas(atalho, 'combo grande')
       : el('p', { class: 'hero-sem-atalho', text: 'nenhum atalho registrado' }),
-    el('p', { class: 'hero-instrucao', text: atalho
-      ? 'Segure em qualquer janela, fale, e solte.'
-      : 'Defina uma combinação para começar a ditar.' }),
+    el('p', { class: 'hero-instrucao', text: !atalho
+      ? 'Defina uma combinação para começar a ditar.'
+      : (alternado
+        ? 'Aperte em qualquer janela, fale, e aperte de novo.'
+        : 'Segure em qualquer janela, fale, e solte.') }),
     el('div', { class: 'hero-acoes' },
       el('button', {
         class: 'btn primario',
@@ -511,8 +521,10 @@ function linhaHistorico(h) {
  * formulário escrito à mão exigiria manter dois mapeamentos em sincronia.
  */
 const CAMPOS = [
-  { secao: 'Atalhos', path: 'hotkeys.dictate', rotulo: 'Ditar (push-to-talk)', tipo: 'hotkey' },
+  { secao: 'Atalhos', path: 'hotkeys.dictate', rotulo: 'Ditar', tipo: 'hotkey' },
   { secao: 'Atalhos', path: 'hotkeys.cancel', rotulo: 'Cancelar', tipo: 'hotkey' },
+  { secao: 'Atalhos', path: 'hotkeys.mode', tipo: 'interruptor', ligado: 'toggle', desligado: 'hold',
+    rotulo: 'Modo alternado: um toque começa a gravar, outro transcreve' },
   { secao: 'Áudio', path: 'audio.deviceId', rotulo: 'Microfone', tipo: 'device' },
   { secao: 'Áudio', path: 'audio.minSegmentMs', rotulo: 'Fala mínima (ms)', tipo: 'number' },
   { secao: 'Áudio', path: 'audio.maxSegmentSeconds', rotulo: 'Fala máxima (s)', tipo: 'number' },
@@ -719,7 +731,7 @@ render.settings = async () => {
       });
     }
 
-    if (campo.tipo === 'bool') {
+    if (campo.tipo === 'bool' || campo.tipo === 'interruptor') {
       grupo.append(el('label', { class: 'linha-bool', for: id }, controle, campo.rotulo));
     } else {
       const linha = el('label', { class: 'linha', for: id },
@@ -785,6 +797,9 @@ render.settings = async () => {
 
 function controleDeCampo(campo, valor, id, dispositivos) {
   switch (campo.tipo) {
+    case 'interruptor':
+      return el('input', { type: 'checkbox', id, role: 'switch', class: 'interruptor',
+        checked: valor === campo.ligado });
     case 'hotkey':
       return el('input', { type: 'text', id, value: valor ?? '', readonly: true,
         class: 'captura', title: 'clique e pressione a combinação' });
@@ -814,6 +829,7 @@ function controleDeCampo(campo, valor, id, dispositivos) {
 
 function valorDoControle(campo, controle) {
   if (campo.tipo === 'bool') return controle.checked;
+  if (campo.tipo === 'interruptor') return controle.checked ? campo.ligado : campo.desligado;
   if (campo.tipo === 'number') return Number(controle.value);
   return controle.value;
 }
@@ -1025,6 +1041,7 @@ render.diagnostics = async () => {
 const ROTULO_ESTADO = {
   idle: 'ocioso',
   recording: 'gravando',
+  awaiting: 'aguardando',
   transcribing: 'transcrevendo',
   injecting: 'colando',
   error: 'erro',

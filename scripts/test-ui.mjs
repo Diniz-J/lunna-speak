@@ -225,6 +225,80 @@ async function main() {
     await p.close();
   });
 
+  await teste('o pop-up mostra a pergunta do limite, mesmo sem texto ligado', async () => {
+    const p = await abrirPopup(browser, base);
+    await p.evaluate(() => window.__lunnaOverlayPost(
+      { type: 'ui.settings', payload: { theme: 'dark', showText: false, showWaveform: true } }));
+    await p.emitir('state.changed', { from: 'recording', to: 'awaiting', cycleId: 'c1',
+      mode: 'prose', prompt: 'Limite atingido. Ctrl+Alt+J transcreve, Ctrl+Alt+Escape descarta.' });
+    conferirIgual(await p.locator('#indicator').textContent(), 'aguardando', 'pílula');
+    conferir((await p.locator('#overlay-text').textContent()).includes('Ctrl+Alt+J transcreve'),
+      'pergunta');
+    conferirIgual(await p.locator('#overlay-text').isVisible(), true, 'pergunta visível');
+    // A pergunta não pode vir cortada pelas duas linhas do texto.
+    await p.setViewportSize({ width: 440, height: 132 });
+    conferirIgual(await p.evaluate(() => {
+      const t = document.getElementById('overlay-text');
+      return t.scrollHeight <= t.clientHeight + 1;
+    }), true, 'cabe inteira');
+    // Passado o estado, a preferência volta a valer.
+    await p.emitir('state.changed', { from: 'awaiting', to: 'transcribing' });
+    conferirIgual(await p.locator('#overlay-text').isVisible(), false, 'texto desligado');
+    await p.close();
+  });
+
+  await teste('o interruptor liga o modo alternado', async () => {
+    const p = await abrirJanela(browser, base);
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    const chave = p.locator('#cfg-hotkeys-mode');
+    conferirIgual(await chave.getAttribute('role'), 'switch', 'papel');
+    conferirIgual(await chave.isChecked(), false, 'desligado no modo segurar');
+    await chave.check();
+    await p.locator('#settings-save').click();
+    await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
+    conferirIgual(
+      await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]),
+      { hotkeys: { mode: 'toggle' } }, 'patch');
+    await p.close();
+  });
+
+  await teste('o interruptor ligado volta como "segurar" ao ser desligado', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.config.hotkeys.mode = 'toggle';
+    });
+    await p.locator('.tabs button[data-tab="settings"]').click();
+    await p.waitForSelector('#settings-form');
+    conferirIgual(await p.isChecked('#cfg-hotkeys-mode'), true, 'ligado');
+    await p.locator('#cfg-hotkeys-mode').uncheck();
+    await p.locator('#settings-save').click();
+    await p.waitForFunction(() => window.__chamadas.some((c) => c.nome === 'SetConfig'));
+    conferirIgual(
+      await p.evaluate(() => window.__chamadas.find((c) => c.nome === 'SetConfig').args[0]),
+      { hotkeys: { mode: 'hold' } }, 'patch');
+    await p.close();
+  });
+
+  await teste('o Início explica o modo alternado', async () => {
+    const p = await abrirJanela(browser, base, () => {
+      window.__estado.config.hotkeys.mode = 'toggle';
+    }, 'home');
+    await p.locator('.tabs button[data-tab="history"]').click();
+    await p.locator('.tabs button[data-tab="home"]').click();
+    await p.waitForSelector('.hero-instrucao');
+    conferir((await p.locator('.hero-instrucao').textContent()).includes('aperte de novo'),
+      'instrução');
+    conferirIgual(await p.locator('#titulo-tela').textContent(), 'Aperte, fale, aperte.', 'título');
+    await p.close();
+  });
+
+  await teste('a janela principal mostra que está aguardando', async () => {
+    const p = await abrirJanela(browser, base);
+    await p.evaluate(() => window.__emitir('state.changed', { to: 'awaiting' }));
+    conferirIgual(await p.locator('#state').textContent(), 'aguardando', 'rótulo');
+    await p.close();
+  });
+
   // --- captura de atalho ---
 
   const abrirCaptura = async (preparar = null) => {

@@ -178,7 +178,7 @@ func (o *Overlay) Post(evento string, payload any) {
 	if evento == uibridge.EventStateChanged {
 		if sc, ok := payload.(uibridge.StateChanged); ok {
 			switch sc.To {
-			case string(domain.StateRecording):
+			case string(domain.StateRecording), string(domain.StateAwaiting):
 				o.Show()
 			case string(domain.StateIdle), string(domain.StateError):
 				o.esconderDepois()

@@ -130,6 +130,17 @@ func TestPostDecideMostrarEOcultarPeloEstado(t *testing.T) {
 	}
 }
 
+// A pergunta do limite de gravacao precisa estar na tela, mesmo que o pop-up
+// ja tivesse sido escondido.
+func TestPostMostraOPopUpAoAguardarResposta(t *testing.T) {
+	o := New(Options{})
+
+	o.Post(uibridge.EventStateChanged, uibridge.StateChanged{To: "awaiting"})
+	if !temPedido(o, pedidoMostrar) {
+		t.Error("entrar em awaiting deveria pedir para mostrar o pop-up")
+	}
+}
+
 // temPedido drena a fila procurando um tipo de pedido.
 func temPedido(o *Overlay, tipo tipoPedido) bool {
 	for {

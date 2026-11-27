@@ -189,6 +189,9 @@ func (o *Orchestrator) cancelCycle() {
 	case domain.StateRecording:
 		o.stopRecording()
 		o.transition(domain.TriggerCanceled)
+	case domain.StateAwaiting:
+		o.pendente = nil
+		o.transition(domain.TriggerCanceled)
 	case domain.StateTranscribing, domain.StateInjecting:
 		if o.cancelCur != nil {
 			o.cancelCur()

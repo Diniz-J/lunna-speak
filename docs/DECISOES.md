@@ -1334,3 +1334,34 @@ tecla é identificada por `keyCode`, que no WebView2 é o virtual-key do Windows
   chegar à janela.
 - Continua obrigatório ao menos um modificador.
 
+---
+
+## ADR-020 — Modo alternado como opção, com pergunta no limite
+
+**Contexto.** O ADR-008 descartou o acionamento por alternância porque o
+requisito era segurar e falar. Em ditados longos, segurar a combinação cansa.
+
+**Decisão.** `hotkeys.mode` escolhe entre `hold` (padrão) e `toggle`. No
+alternado, um toque começa e outro transcreve. Ao atingir
+`audio.maxSegmentSeconds`, a gravação para, o microfone é solto e o estado
+`awaiting` guarda o áudio até o usuário responder: o atalho de ditado
+transcreve, o de cancelar descarta. A pergunta aparece no pop-up.
+
+**Alternativas rejeitadas.**
+
+- Descartar no limite: perde a fala de quem estava ditando de propósito.
+- Transcrever e colar no limite: pode colar conversa do ambiente na janela em
+  foco de quem esqueceu o microfone ligado.
+- Botões no pop-up: ele não aceita clique, porque tiraria o foco da janela de
+  destino (R-01).
+- Janela de diálogo: rouba o foco e perde o destino da colagem.
+
+**Trade-offs.**
+
+- Sem resposta, o app fica aguardando, com o áudio em memória, até o usuário
+  responder ou encerrar.
+- O modo alternado exige o atalho de cancelar.
+- Sem pop-up (WebView2 ausente), a pergunta só aparece como "aguardando" na
+  janela principal.
+- O release do ADR-008 continua sendo detectado, e é ignorado neste modo.
+

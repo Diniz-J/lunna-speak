@@ -6,7 +6,8 @@ type State string
 
 const (
 	StateIdle         State = "idle"         // ocioso: atalho armado, nada gravando
-	StateRecording    State = "recording"    // gravando: atalho pressionado
+	StateRecording    State = "recording"    // gravando
+	StateAwaiting     State = "awaiting"     // limite atingido: transcrever ou descartar?
 	StateTranscribing State = "transcribing" // transcrevendo: audio fechado, whisper trabalhando
 	StateInjecting    State = "injecting"    // colando: clipboard + Ctrl+V + restauracao
 	StateError        State = "error"        // erro: ultimo ciclo falhou, aguardando reset
@@ -17,7 +18,8 @@ type Trigger string
 
 const (
 	TriggerPressed     Trigger = "pressed"     // hotkey pressionado
-	TriggerReleased    Trigger = "released"    // hotkey soltado
+	TriggerReleased    Trigger = "released"    // fim da fala: soltou, tocou de novo ou confirmou
+	TriggerLimit       Trigger = "limit"       // modo alternado chegou ao limite de gravacao
 	TriggerTranscribed Trigger = "transcribed" // texto final disponivel
 	TriggerInjected    Trigger = "injected"    // texto entregue na janela em foco
 	TriggerCanceled    Trigger = "canceled"    // usuario cancelou (Esc) ou audio curto demais
@@ -33,6 +35,12 @@ var transitions = map[State]map[Trigger]State{
 		TriggerReset:   StateIdle,
 	},
 	StateRecording: {
+		TriggerReleased: StateTranscribing,
+		TriggerLimit:    StateAwaiting,
+		TriggerCanceled: StateIdle,
+		TriggerFailed:   StateError,
+	},
+	StateAwaiting: {
 		TriggerReleased: StateTranscribing,
 		TriggerCanceled: StateIdle,
 		TriggerFailed:   StateError,
@@ -71,5 +79,6 @@ func (s State) Next(t Trigger) (State, error) {
 // Busy indica que um ciclo esta em andamento. Usado para rejeitar um novo
 // acionamento do atalho sem derrubar o ciclo corrente.
 func (s State) Busy() bool {
-	return s == StateRecording || s == StateTranscribing || s == StateInjecting
+	return s == StateRecording || s == StateAwaiting ||
+		s == StateTranscribing || s == StateInjecting
 }

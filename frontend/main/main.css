@@ -466,6 +466,31 @@ input:focus, select:focus {
 input::placeholder { color: var(--fg-subtle); }
 input[type="checkbox"] { width: auto; accent-color: var(--accent); }
 
+/* Interruptor: um checkbox com aparência de chave. */
+input[type="checkbox"].interruptor {
+  appearance: none;
+  flex: none;
+  width: 36px; height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-3);
+  cursor: pointer;
+  position: relative;
+}
+input.interruptor::after {
+  content: '';
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  transition: transform .12s ease, background-color .12s ease;
+}
+input[type="checkbox"].interruptor:checked { background: var(--accent); border-color: var(--accent); }
+input.interruptor:checked::after { transform: translateX(16px); background: var(--accent-contrast); }
+input.interruptor:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); }
+
 /* Campo de atalho: clica-se nele e aperta-se a combinação. */
 input.captura { cursor: pointer; }
 input.captura.capturando { border-color: var(--accent); background: var(--accent-soft); }

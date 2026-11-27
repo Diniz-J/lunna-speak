@@ -43,7 +43,20 @@ func (o *Orchestrator) startRecording(ctx context.Context, at time.Time) {
 	o.recStop, o.recDone = stop, done
 
 	maxSamples := cfg.Audio.SampleRate * cfg.Audio.MaxSegmentSeconds
-	go o.recordLoop(frames, stop, done, maxSamples, cfg.Audio.Gain, der.LevelInterval, at)
+	// No modo segurar, passar do teto descarta o comeco. No alternado a tecla
+	// pode ter sido esquecida: a gravacao para no teto e o app pergunta.
+	var limite int
+	var cheio chan struct{}
+	o.recCheio, o.cheio, o.pendente = nil, false, nil
+	if cfg.Hotkeys.Mode == config.HotkeyToggle {
+		limite = maxSamples
+		cheio = make(chan struct{}, 1)
+		o.recCheio = cheio
+		// Folga para o ultimo quadro passar do limite sem cortar o comeco.
+		maxSamples += cfg.Audio.SampleRate
+	}
+	go o.recordLoop(frames, stop, done, maxSamples, limite, cheio,
+		cfg.Audio.Gain, der.LevelInterval, at)
 }
 
 // recordLoop consome frames, acumula o segmento e publica niveis a ~FPS.
@@ -57,6 +70,8 @@ func (o *Orchestrator) recordLoop(
 	stop <-chan struct{},
 	done chan<- recResult,
 	maxSamples int,
+	limite int, // 0: sem parada; senao, deixa de guardar e avisa em cheio
+	cheio chan<- struct{},
 	gain float32,
 	levelInterval time.Duration,
 	startedAt time.Time,
@@ -76,6 +91,16 @@ func (o *Orchestrator) recordLoop(
 
 	ticker := time.NewTicker(levelInterval)
 	defer ticker.Stop()
+
+	guardar := func(amostras []float32) {
+		if limite > 0 && len(buf.samples) >= limite {
+			return
+		}
+		buf.append(amostras, gain)
+		if limite > 0 && len(buf.samples) >= limite {
+			cheio <- struct{}{} // buffer 1, e so acontece uma vez
+		}
+	}
 
 	emit := func() {
 		bands := analyzer.Bands(window)
@@ -102,7 +127,7 @@ func (o *Orchestrator) recordLoop(
 			}
 			lastSeq, gotFrame = f.Seq, true
 
-			buf.append(f.Samples, gain)
+			guardar(f.Samples)
 
 			if r := dsp.RMS(f.Samples); r > rms || rms == 0 {
 				rms = r
@@ -135,7 +160,7 @@ func (o *Orchestrator) recordLoop(
 						done <- recResult{segment: buf.segment(startedAt), dropped: dropped}
 						return
 					}
-					buf.append(f.Samples, gain)
+					guardar(f.Samples)
 				case <-timeout.C:
 					o.deps.Log.Warn("captura nao fechou o canal; encerrando por timeout")
 					done <- recResult{segment: buf.segment(startedAt), dropped: dropped}
@@ -167,14 +192,18 @@ func (o *Orchestrator) stopRecording() {
 
 // onRecordingFinished recebe o segmento e decide se vale transcrever.
 func (o *Orchestrator) onRecordingFinished(ctx context.Context, r recResult) {
-	o.recDone, o.recStop = nil, nil
+	o.recDone, o.recStop, o.recCheio = nil, nil, nil
+	noLimite := o.cheio
+	o.cheio = false
 
+	if noLimite && r.err == nil && o.State() == domain.StateRecording {
+		o.pendente = &r
+		o.transition(domain.TriggerLimit)
+		return
+	}
 	if o.State() == domain.StateRecording {
 		o.transition(domain.TriggerReleased)
 	}
-
-	cfg := o.deps.Config()
-	der := cfg.Derive()
 
 	if r.err != nil {
 		o.publishError(domain.Wrap("app.record", "a captura de audio falhou", r.err))
@@ -185,6 +214,23 @@ func (o *Orchestrator) onRecordingFinished(ctx context.Context, r recResult) {
 		// Cancelado durante a gravacao: o audio e descartado.
 		return
 	}
+	o.processar(ctx, r)
+}
+
+// confirmar transcreve o audio guardado quando a gravacao chegou ao limite.
+func (o *Orchestrator) confirmar(ctx context.Context) {
+	r := o.pendente
+	o.pendente = nil
+	if r == nil || !o.transition(domain.TriggerReleased) {
+		return
+	}
+	o.processar(ctx, *r)
+}
+
+// processar filtra o segmento e dispara o ciclo de transcricao.
+func (o *Orchestrator) processar(ctx context.Context, r recResult) {
+	cfg := o.deps.Config()
+	der := cfg.Derive()
 	// Recorte do silencio das pontas, ANTES do piso de duracao.
 	//
 	// A ORDEM E O PONTO. O piso ja existia e decide se vale acordar o motor;
