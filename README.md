@@ -239,6 +239,20 @@ Chromium real, o build cruzado da janela, e `go mod tidy`.
 - As únicas requisições de rede são o download de modelo (verificado por
   SHA-256) e a checagem opcional de atualização, desligada por padrão.
 
+### Dados que ficam na máquina
+
+Não há conta, login, nuvem nem telemetria: tudo o que o app guarda fica num
+banco **SQLite local**, só seu.
+
+- **Histórico de transcrições** (`history.enabled`, ligado por padrão): guarda o
+  texto ditado (`history.storeRawText = true`), **nunca o áudio**
+  (`history.storeAudio = false`).
+- **Retenção**: por padrão o histórico é expurgado após **90 dias**
+  (`history.retentionDays`); `0` guarda para sempre.
+- **Dicionário de termos** mora no mesmo banco local.
+- Nada é transmitido, agregado ou compartilhado — apagar o banco apaga o
+  histórico, e o controle é inteiramente seu.
+
 ## Licença
 
 MIT. Veja [LICENSE](LICENSE).
