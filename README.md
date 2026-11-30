@@ -4,19 +4,18 @@ Ditado por voz offline em português do Brasil para Windows 10/11: você segura 
 atalho global, fala, solta — e o texto é colado onde o cursor estiver. Terminal,
 IDE, navegador, qualquer app. **Nenhum byte de áudio sai da máquina.**
 
-> **Status:** funcional de ponta a ponta, **em validação numa máquina real**.
+> **Status:** **V1.0 funcional, validada com voz real** numa máquina Windows.
 > Todos os adaptadores de plataforma estão implementados e o CI roda build, vet,
 > lint e testes no Windows, no Linux, com cgo e num Chromium.
 >
-> **O ciclo completo já rodou numa máquina Windows de verdade**: atalho →
-> captura → VAD → `whisper-server` → pós-processamento → colagem. O motor sobe,
-> carrega o `ggml-small` e transcreve.
+> **O ciclo completo roda numa máquina Windows de verdade**, com voz real:
+> atalho → captura → VAD → `whisper-server` → pós-processamento → colagem. O
+> motor sobe, carrega o `ggml-small` e transcreve.
 >
-> O que falta é medição **com voz**. A primeira execução foi com áudio
-> sintético, e já rendeu um bug real (uma anotação de música foi colada, ver
-> [ADR-012](docs/DECISOES.md)) e um número de latência que
-> [não serve para decidir nada](docs/RISCOS.md) — a entrada era patológica.
-> Veja [o que já funciona](#o-que-já-funciona) e [o que falta](#o-que-falta).
+> **Limitação conhecida:** o `ggml-large-v3-turbo` não entrega bom funcionamento
+> — pelo menos não na máquina onde foi validado. O caminho testado e recomendado
+> é o `ggml-small`. Veja [o que já funciona](#o-que-já-funciona) e
+> [o que falta](#o-que-falta).
 
 <p align="center">
   <img src="docs/telas/01-inicio.png" alt="Janela principal do lunna-speak" width="820">
@@ -226,7 +225,8 @@ Chromium real, o build cruzado da janela, e `go mod tidy`.
 | Limpeza por LLM local | contrato pronto, corpo pendente. Desligada por padrão |
 | `lunnactl doctor`: teste de microfone | **implementado**: enumera pelo mesmo adaptador que o app usa, e diz se o `deviceId` configurado desapareceu. Num build sem `-tags malgo` responde `PENDENTE` dizendo que é o build, não o microfone |
 | `lunnactl bench` | desenho registrado, não implementado |
-| Validação em uso real | latência, qualidade em pt-BR técnico, DPI misto, e o estágio 3 do R-01 |
+| Validação em uso real | feita com voz real; falta ampliar cobertura (DPI misto, mais vozes) e o estágio 3 do R-01 |
+| Modelo `ggml-large-v3-turbo` | não entrega bom funcionamento na máquina validada; o `ggml-small` é o caminho recomendado |
 | Captura de áudio numa máquina de desenvolvimento | `-tags malgo` exige compilador C; sem ele o ditado por voz não roda, embora o resto do ciclo rode com `-fake-audio` |
 
 ## Privacidade
